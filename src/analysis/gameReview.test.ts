@@ -18,6 +18,8 @@ import {
   uciLineToSan,
 } from './gameReview';
 import { CURATED_OPENINGS, getNextOpeningMove, matchOpeningBook } from './openingsBook';
+import { CHESS_TRAPS } from '../data/traps';
+import { ATTACK_GUIDES } from '../data/attackGuides';
 import type { StoredGame } from '../types/chess';
 
 describe('gameReview math & classification', () => {
@@ -531,5 +533,33 @@ describe('Expected Points V2, recursive SEE, Elo scaling, Great & Miss', () => {
         isSacrifice: false,
       })
     ).toBe('miss');
+  });
+});
+
+describe('expanded openings, traps, and attack masterclasses', () => {
+  it('compiles all 27 curated openings cleanly', () => {
+    expect(CURATED_OPENINGS.length).toBe(27);
+    for (const op of CURATED_OPENINGS) {
+      expect(op.moves.length).toBeGreaterThanOrEqual(9);
+      expect(op.style).toMatch(/^(aggressiva|solida|classica)$/);
+    }
+  });
+
+  it('compiles all 10 chess traps with defense guides', () => {
+    expect(CHESS_TRAPS.length).toBe(10);
+    for (const trap of CHESS_TRAPS) {
+      expect(trap.moves.length).toBeGreaterThanOrEqual(10);
+      expect(trap.howToDefend.length).toBeGreaterThan(15);
+    }
+  });
+
+  it('compiles all 6 attacking masterclasses with valid startFen and steps', () => {
+    expect(ATTACK_GUIDES.length).toBe(6);
+    for (const guide of ATTACK_GUIDES) {
+      expect(() => new Chess(guide.startFen)).not.toThrow();
+      expect(guide.principles.length).toBeGreaterThanOrEqual(3);
+      expect(guide.checklist.length).toBeGreaterThanOrEqual(2);
+      expect(guide.steps.length).toBeGreaterThanOrEqual(3);
+    }
   });
 });

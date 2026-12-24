@@ -8,11 +8,14 @@ export interface OpeningMoveNode {
   tip: string;
 }
 
+export type OpeningStyle = 'aggressiva' | 'solida' | 'classica';
+
 export interface OpeningLine {
   id: string;
   name: string;
   eco: string;
   color: 'w' | 'b';
+  style: OpeningStyle;
   description: string;
   moves: OpeningMoveNode[];
 }
@@ -22,6 +25,7 @@ interface RawOpeningDef {
   name: string;
   eco: string;
   color: 'w' | 'b';
+  style?: OpeningStyle;
   description: string;
   steps: Array<{ san: string; tip: string }>;
 }
@@ -341,7 +345,300 @@ const RAW_OPENINGS: RawOpeningDef[] = [
       { san: 'O-O', tip: 'Metti al sicuro il Re prima di colpire il centro con c5 o e5.' },
     ],
   },
+  {
+    id: 'italiana-gambetto-evans',
+    name: 'Partita Italiana - Gambetto Evans',
+    eco: 'C51',
+    color: 'w',
+    style: 'aggressiva',
+    description: 'Sacrifica il pedone b4 per guadagnare tempi preziosi, costruire un centro forte e attaccare f7.',
+    steps: [
+      { san: 'e4', tip: 'Apri con il pedone di Re.' },
+      { san: 'e5', tip: 'Il Nero risponde simmetricamente.' },
+      { san: 'Nf3', tip: 'Attacca e5 e sviluppa.' },
+      { san: 'Nc6', tip: 'Difende e5.' },
+      { san: 'Bc4', tip: 'Alfiere puntato su f7.' },
+      { san: 'Bc5', tip: 'Gioco Piano.' },
+      { san: 'b4', tip: 'Gambetto Evans! Offri il pedone per deviare l\'Alfiere e preparare c3-d4 con tempo.' },
+      { san: 'Bxb4', tip: 'Il Nero accetta il gambetto.' },
+      { san: 'c3', tip: 'Attacca l\'Alfiere guadagnando subito un tempo per d4!' },
+      { san: 'Ba5', tip: 'L\'Alfiere si ritira mantenendo l\'inchiodatura su c3.' },
+      { san: 'd4', tip: 'Apri il centro con forza.' },
+      { san: 'exd4', tip: 'Il Nero cattura al centro.' },
+      { san: 'O-O', tip: 'Metti al sicuro il Re pronto a lanciare un attacco rapido sulla colonna e!' },
+    ],
+  },
+  {
+    id: 'partita-viennese',
+    name: 'Partita Viennese (Gambetto)',
+    eco: 'C29',
+    color: 'w',
+    style: 'aggressiva',
+    description: 'Controlla d5 con Cc3 e colpisci il centro con f4 per aprire la colonna f.',
+    steps: [
+      { san: 'e4', tip: 'Controlla il centro.' },
+      { san: 'e5', tip: 'Risposta simmetrica.' },
+      { san: 'Nc3', tip: 'Partita Viennese: difende e4 e prepara f4.' },
+      { san: 'Nf6', tip: 'Il Nero sviluppa e attacca e4.' },
+      { san: 'f4', tip: 'Gambetto Viennese! Sfida subito il centro.' },
+      { san: 'd5', tip: 'Risposta migliore del Nero: contrattacca al centro.' },
+      { san: 'fxe5', tip: 'Elimina il pedone e5 aprendo la colonna f.' },
+      { san: 'Nxe4', tip: 'Il Cavallo nero entra al centro.' },
+      { san: 'Nf3', tip: 'Sviluppa impedendo Dh4+ e consolidando.' },
+      { san: 'Bg4', tip: 'Il Nero inchioda il Cavallo.' },
+      { san: 'Qe2', tip: 'Difende e prepara d3 o Db5+.' },
+    ],
+  },
+  {
+    id: 'apertura-inglese',
+    name: 'Apertura Inglese',
+    eco: 'A20',
+    color: 'w',
+    style: 'solida',
+    description: 'Controllo asimmetrico di d5 da c4 e forte Alfiere fianchettato in g2.',
+    steps: [
+      { san: 'c4', tip: 'Apertura Inglese: controlla d5 dal fianco.' },
+      { san: 'e5', tip: 'Il Nero occupa spazio al centro (Siciliana invertita).' },
+      { san: 'Nc3', tip: 'Aumenta il controllo su d5 ed e4.' },
+      { san: 'Nf6', tip: 'Sviluppo naturale.' },
+      { san: 'g3', tip: 'Prepara il fianchetto dell\'Alfiere in g2 sulla grande diagonale.' },
+      { san: 'd5', tip: 'Il Nero apre il centro.' },
+      { san: 'cxd5', tip: 'Cambia il pedone laterale per quello centrale.' },
+      { san: 'Nxd5', tip: 'Il Cavallo nero si centralizza.' },
+      { san: 'Bg2', tip: 'Alfiere fortissimo sulla diagonale h1-a8!' },
+      { san: 'Nb6', tip: 'Il Nero ritira il Cavallo.' },
+      { san: 'Nf3', tip: 'Sviluppa e controlla e5.' },
+      { san: 'Nc6', tip: 'Il Nero difende e5.' },
+      { san: 'O-O', tip: 'Arrocco rapido e gioco posizionale armonico.' },
+    ],
+  },
+  {
+    id: 'apertura-catalana',
+    name: 'Apertura Catalana',
+    eco: 'E04',
+    color: 'w',
+    style: 'solida',
+    description: 'Pressione posizionale di lungo periodo con d4, c4 e il potente Alfiere in g2.',
+    steps: [
+      { san: 'd4', tip: 'Occupa il centro.' },
+      { san: 'Nf6', tip: 'Il Nero controlla e4.' },
+      { san: 'c4', tip: 'Guadagna spazio sull\'ala di Donna.' },
+      { san: 'e6', tip: 'Il Nero prepara d5 o Ab4.' },
+      { san: 'g3', tip: 'Apertura Catalana: fianchetto dell\'Alfiere Re!' },
+      { san: 'd5', tip: 'Il Nero occupa il centro.' },
+      { san: 'Bg2', tip: 'L\'Alfiere punta sull\'ala di Donna nera.' },
+      { san: 'dxc4', tip: 'Il Nero cattura il pedone c4 (Catalana Aperta).' },
+      { san: 'Nf3', tip: 'Sviluppa impedendo e5.' },
+      { san: 'Be7', tip: 'Il Nero si prepara ad arroccare.' },
+      { san: 'O-O', tip: 'Arrocco sicuro.' },
+      { san: 'O-O', tip: 'Anche il Nero arrocca.' },
+      { san: 'Qc2', tip: 'Prepara Dxc4 recuperando il pedone con forte pressione.' },
+    ],
+  },
+  {
+    id: 'jobava-london',
+    name: 'Attacco Jobava-London',
+    eco: 'D00',
+    color: 'w',
+    style: 'aggressiva',
+    description: 'Variante dinamica del Londra con Cc3 e Af4, mirando a Cb5 e attacco sul Re.',
+    steps: [
+      { san: 'd4', tip: 'Apri di Donna.' },
+      { san: 'd5', tip: 'Risposta classica.' },
+      { san: 'Nc3', tip: 'Jobava-London: sviluppa il Cavallo davanti al pedone c!' },
+      { san: 'Nf6', tip: 'Controlla e4.' },
+      { san: 'Bf4', tip: 'Alfiere attivo su f4 puntando verso c7.' },
+      { san: 'e6', tip: 'Il Nero consolida d5.' },
+      { san: 'Nb5', tip: 'Minaccia immediata Cxc7+ forchetta su Re e Torre!' },
+      { san: 'Na6', tip: 'Il Nero difende c7 con il Cavallo sul bordo.' },
+      { san: 'e3', tip: 'Apri la diagonale dell\'Alfiere f1 e sostieni d4.' },
+      { san: 'c6', tip: 'Il Nero scaccia il Cavallo.' },
+      { san: 'Nc3', tip: 'Il Cavallo torna dopo aver peggiorato i pezzi neri.' },
+    ],
+  },
+  {
+    id: 'quattro-cavalli',
+    name: 'Apertura dei Quattro Cavalli',
+    eco: 'C47',
+    color: 'w',
+    style: 'classica',
+    description: 'Sviluppo classico e pulito di tutti i Cavalli prima di rompere al centro con d4.',
+    steps: [
+      { san: 'e4', tip: 'Occupa il centro.' },
+      { san: 'e5', tip: 'Risposta simmetrica.' },
+      { san: 'Nf3', tip: 'Attacca e5.' },
+      { san: 'Nc6', tip: 'Difende e5.' },
+      { san: 'Nc3', tip: 'Sviluppo simmetrico del Cavallo di Donna.' },
+      { san: 'Nf6', tip: 'Quattro Cavalli.' },
+      { san: 'd4', tip: 'Variante Scozzese dei Quattro Cavalli: apri subito il centro!' },
+      { san: 'exd4', tip: 'Il Nero cattura.' },
+      { san: 'Nxd4', tip: 'Riprendi al centro.' },
+      { san: 'Bb4', tip: 'Il Nero inchioda c3 e attacca e4.' },
+      { san: 'Nxc6', tip: 'Crea doppiatura ai pedoni neri.' },
+      { san: 'bxc6', tip: 'Il Nero riprende verso il centro.' },
+      { san: 'Bd3', tip: 'Difendi e4 e prepara l\'arrocco.' },
+    ],
+  },
+  {
+    id: 'siciliana-najdorf',
+    name: 'Difesa Siciliana - Najdorf',
+    eco: 'B90',
+    color: 'b',
+    style: 'aggressiva',
+    description: 'La regina delle difese contro 1.e4: flessibile, dinamica e ricca di controgioco.',
+    steps: [
+      { san: 'e4', tip: 'Il Bianco apre di Re.' },
+      { san: 'c5', tip: 'Difesa Siciliana.' },
+      { san: 'Nf3', tip: 'Il Bianco prepara d4.' },
+      { san: 'd6', tip: 'Controlla e5.' },
+      { san: 'd4', tip: 'Il Bianco apre il centro.' },
+      { san: 'cxd4', tip: 'Cambia il pedone c per d4.' },
+      { san: 'Nxd4', tip: 'Il Cavallo si centralizza.' },
+      { san: 'Nf6', tip: 'Attacca e4.' },
+      { san: 'Nc3', tip: 'Difende e4.' },
+      { san: 'a6', tip: 'Mossa chiave della Najdorf! Impedisce Ab5/Cb5 e prepara e5 o b5.' },
+      { san: 'Be3', tip: 'Attacco Inglese del Bianco.' },
+      { san: 'e5', tip: 'Prendi spazio al centro scacciando il Cavallo.' },
+      { san: 'Nb3', tip: 'Il Cavallo si ritira.' },
+      { san: 'Be6', tip: 'Controlla d5 e completa lo sviluppo.' },
+    ],
+  },
+  {
+    id: 'siciliana-contro-alapin',
+    name: 'Contro Siciliana Alapin (2.c3 d5)',
+    eco: 'B22',
+    color: 'b',
+    style: 'classica',
+    description: 'Risposta attiva contro 2.c3 colpendo subito il centro con d5.',
+    steps: [
+      { san: 'e4', tip: 'Il Bianco apre di Re.' },
+      { san: 'c5', tip: 'Difesa Siciliana.' },
+      { san: 'c3', tip: 'Il Bianco prepara d4 (Alapin).' },
+      { san: 'd5', tip: 'Colpisci subito il centro impedendo al Bianco di costruirlo!' },
+      { san: 'exd5', tip: 'Il Bianco cattura.' },
+      { san: 'Qxd5', tip: 'Riprendi al centro con la Donna (il Bianco non ha Cc3!).' },
+      { san: 'd4', tip: 'Il Bianco occupa d4.' },
+      { san: 'Nf6', tip: 'Sviluppa il Cavallo controllando d5.' },
+      { san: 'Nf3', tip: 'Sviluppo bianco.' },
+      { san: 'e6', tip: 'Apri l\'Alfiere e consolida il centro.' },
+      { san: 'Be2', tip: 'Il Bianco si prepara ad arroccare.' },
+      { san: 'Nc6', tip: 'Metti pressione immediata su d4.' },
+    ],
+  },
+  {
+    id: 'difesa-slava',
+    name: 'Difesa Slava',
+    eco: 'D10',
+    color: 'b',
+    style: 'solida',
+    description: 'Difendi d5 con c6 lasciando libero l\'Alfiere campochiaro c8 di uscire in f5.',
+    steps: [
+      { san: 'd4', tip: 'Il Bianco apre di Donna.' },
+      { san: 'd5', tip: 'Occupa d5.' },
+      { san: 'c4', tip: 'Gambetto di Donna.' },
+      { san: 'c6', tip: 'Difesa Slava: sostiene d5 senza bloccare l\'Alfiere c8!' },
+      { san: 'Nf3', tip: 'Sviluppo bianco.' },
+      { san: 'Nf6', tip: 'Sviluppo naturale.' },
+      { san: 'Nc3', tip: 'Pressione su d5.' },
+      { san: 'dxc4', tip: 'Cattura c4 al momento giusto.' },
+      { san: 'a4', tip: 'Il Bianco impedisce b5.' },
+      { san: 'Bf5', tip: 'Ecco il vantaggio della Slava: l\'Alfiere esce attivo su f5!' },
+      { san: 'e3', tip: 'Il Bianco prepara Axc4.' },
+      { san: 'e6', tip: 'Struttura solidissima.' },
+      { san: 'Bxc4', tip: 'Il Bianco recupera il pedone.' },
+      { san: 'Bb4', tip: 'Inchioda c3 e completa lo sviluppo.' },
+    ],
+  },
+  {
+    id: 'difesa-nimzo-indiana',
+    name: 'Difesa Nimzo-Indiana',
+    eco: 'E20',
+    color: 'b',
+    style: 'classica',
+    description: 'Controllo ipermoderno della casa e4 inchiodando il Cavallo c3 con Ab4.',
+    steps: [
+      { san: 'd4', tip: 'Il Bianco apre di Donna.' },
+      { san: 'Nf6', tip: 'Controlla e4.' },
+      { san: 'c4', tip: 'Il Bianco guadagna spazio.' },
+      { san: 'e6', tip: 'Apre la diagonale all\'Alfiere f8.' },
+      { san: 'Nc3', tip: 'Minaccia e4.' },
+      { san: 'Bb4', tip: 'Nimzo-Indiana! Inchioda il Cavallo per dominare la casa e4.' },
+      { san: 'e3', tip: 'Variante Rubinstein.' },
+      { san: 'O-O', tip: 'Arrocco rapido.' },
+      { san: 'Bd3', tip: 'Il Bianco sviluppa l\'Alfiere.' },
+      { san: 'd5', tip: 'Lotta per il centro.' },
+      { san: 'Nf3', tip: 'Sviluppo bianco.' },
+      { san: 'c5', tip: 'Controattacca il centro bianco.' },
+    ],
+  },
+  {
+    id: 'difesa-petrov',
+    name: 'Difesa Petrov (Russa)',
+    eco: 'C42',
+    color: 'b',
+    style: 'solida',
+    description: 'Contrattacco simmetrico su e4 alla seconda mossa per ottenere gioco solido e attivo.',
+    steps: [
+      { san: 'e4', tip: 'Il Bianco apre di Re.' },
+      { san: 'e5', tip: 'Risposta simmetrica.' },
+      { san: 'Nf3', tip: 'Attacca e5.' },
+      { san: 'Nf6', tip: 'Difesa Petrov: invece di difendere e5, attacchi subito e4!' },
+      { san: 'Nxe5', tip: 'Il Bianco cattura e5.' },
+      { san: 'd6', tip: 'Prima scaccia il Cavallo (mai giocare subito Cxe4 per De2!).' },
+      { san: 'Nf3', tip: 'Il Cavallo torna indietro.' },
+      { san: 'Nxe4', tip: 'Ora recuperi il pedone in piena sicurezza.' },
+      { san: 'd4', tip: 'Il Bianco prende spazio.' },
+      { san: 'd5', tip: 'Ancora il Cavallo su e4.' },
+      { san: 'Bd3', tip: 'Il Bianco sviluppa.' },
+      { san: 'Nc6', tip: 'Sviluppa con pressione su d4.' },
+      { san: 'O-O', tip: 'Il Bianco arrocca.' },
+      { san: 'Be7', tip: 'Prepara l\'arrocco e la parità.' },
+    ],
+  },
+  {
+    id: 'difesa-olandese',
+    name: 'Difesa Olandese (Leningrado)',
+    eco: 'A87',
+    color: 'b',
+    style: 'aggressiva',
+    description: 'Controattacco asimmetrico su 1.d4 con f5 e fianchetto in g7 per spingere e5.',
+    steps: [
+      { san: 'd4', tip: 'Il Bianco apre di Donna.' },
+      { san: 'f5', tip: 'Difesa Olandese: controlla e4 e prepara un gioco dinamico sull\'ala di Re.' },
+      { san: 'g3', tip: 'Il Bianco sceglie il fianchetto.' },
+      { san: 'Nf6', tip: 'Controlla e4.' },
+      { san: 'Bg2', tip: 'Alfiere su g2.' },
+      { san: 'g6', tip: 'Sistema Leningrado: fianchetto anche per il Nero.' },
+      { san: 'Nf3', tip: 'Sviluppo bianco.' },
+      { san: 'Bg7', tip: 'Alfiere attivo su g7.' },
+      { san: 'O-O', tip: 'Il Bianco arrocca.' },
+      { san: 'O-O', tip: 'Il Nero arrocca.' },
+      { san: 'c4', tip: 'Il Bianco prende spazio.' },
+      { san: 'd6', tip: 'Prepara la spinta e5 per aprire la diagonale dell\'Alfiere g7!' },
+    ],
+  },
 ];
+
+function inferStyle(raw: RawOpeningDef): OpeningStyle {
+  if (raw.style) return raw.style;
+  if (
+    raw.id.includes('fegatello') ||
+    raw.id.includes('gambetto') ||
+    raw.id.includes('siciliana') ||
+    raw.id.includes('est-indiana')
+  ) {
+    return 'aggressiva';
+  }
+  if (
+    raw.id.includes('pianissimo') ||
+    raw.id.includes('londra') ||
+    raw.id.includes('caro-kann') ||
+    raw.id.includes('controgioco')
+  ) {
+    return 'solida';
+  }
+  return 'classica';
+}
 
 function compileOpenings(): OpeningLine[] {
   return RAW_OPENINGS.map((raw) => {
@@ -349,7 +646,9 @@ function compileOpenings(): OpeningLine[] {
     const moves: OpeningMoveNode[] = [];
     for (const step of raw.steps) {
       const m = chess.move(step.san);
-      if (!m) break;
+      if (!m) {
+        throw new Error(`Invalid opening move "${step.san}" in ${raw.id}`);
+      }
       moves.push({
         san: m.san,
         uci: `${m.from}${m.to}${m.promotion ?? ''}`,
@@ -363,6 +662,7 @@ function compileOpenings(): OpeningLine[] {
       name: raw.name,
       eco: raw.eco,
       color: raw.color,
+      style: inferStyle(raw),
       description: raw.description,
       moves,
     };
