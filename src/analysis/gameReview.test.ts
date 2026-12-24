@@ -1,0 +1,230 @@
+import { describe, expect, it } from 'vitest';
+import { buildItalianCoachText } from './coachItalian';
+import {
+  classifyMove,
+  computeMoveAccuracy,
+  computeQuickReviewFromLichessEvals,
+  cpToWinPercent,
+  DEMO_GAME,
+  uciLineToSan,
+} from './gameReview';
+import { CURATED_OPENINGS, getNextOpeningMove, matchOpeningBook } from './openingsBook';
+import type { StoredGame } from '../types/chess';
+
+describe('gameReview math & classification', () => {
+  it('converts centipawns and mates to win%', () => {
+    expect(cpToWinPercent(0)).toBeCloseTo(50, 1);
+    expect(cpToWinPercent(300)).toBeGreaterThan(70);
+    expect(cpToWinPercent(300)).toBeLessThan(85);
+    expect(cpToWinPercent(0, 2)).toBe(100);
+    expect(cpToWinPercent(0, -1)).toBe(0);
+  });
+
+  it('computes move accuracy from win% drop', () => {
+    expect(computeMoveAccuracy(50, 50)).toBe(100);
+    expect(computeMoveAccuracy(55, 50)).toBeGreaterThan(75);
+    expect(computeMoveAccuracy(80, 20)).toBeLessThan(15);
+  });
+
+  it('classifies all move types accurately', () => {
+    expect(
+      classifyMove({
+        playedUci: 'e2e4',
+        bestUci: 'e2e4',
+        winBefore: 52,
+        winAfter: 52,
+        isBook: true,
+        isSacrifice: false,
+      })
+    ).toBe('book');
+
+    expect(
+      classifyMove({
+        playedUci: 'c4f7',
+        bestUci: 'c4f7',
+        winBefore: 55,
+        winAfter: 72,
+        isBook: false,
+        isSacrifice: true,
+      })
+    ).toBe('brilliant');
+
+    expect(
+      classifyMove({
+        playedUci: 'd1h5',
+        bestUci: 'd1h5',
+        winBefore: 60,
+        winAfter: 62,
+        secondBestWin: 45,
+        isBook: false,
+        isSacrifice: false,
+      })
+    ).toBe('great');
+
+    expect(
+      classifyMove({
+        playedUci: 'g1f3',
+        bestUci: 'g1f3',
+        winBefore: 52,
+        winAfter: 52,
+        isBook: false,
+        isSacrifice: false,
+      })
+    ).toBe('best');
+
+    expect(
+      classifyMove({
+        playedUci: 'f1e2',
+        bestUci: 'f1c4',
+        winBefore: 52,
+        winAfter: 50,
+        isBook: false,
+        isSacrifice: false,
+      })
+    ).toBe('excellent');
+
+    expect(
+      classifyMove({
+        playedUci: 'h2h3',
+        bestUci: 'f1c4',
+        winBefore: 52,
+        winAfter: 48,
+        isBook: false,
+        isSacrifice: false,
+      })
+    ).toBe('good');
+
+    expect(
+      classifyMove({
+        playedUci: 'a2a3',
+        bestUci: 'd2d4',
+        winBefore: 55,
+        winAfter: 46,
+        isBook: false,
+        isSacrifice: false,
+      })
+    ).toBe('inaccuracy');
+
+    expect(
+      classifyMove({
+        playedUci: 'h2h3',
+        bestUci: 'd2d4',
+        winBefore: 55,
+        winAfter: 40,
+        isBook: false,
+        isSacrifice: false,
+      })
+    ).toBe('mistake');
+
+    expect(
+      classifyMove({
+        playedUci: 'a2a3',
+        bestUci: 'd1h5',
+        winBefore: 82,
+        winAfter: 65,
+        isBook: false,
+        isSacrifice: false,
+      })
+    ).toBe('miss');
+
+    expect(
+      classifyMove({
+        playedUci: 'g2g4',
+        bestUci: 'e2e4',
+        winBefore: 55,
+        winAfter: 25,
+        isBook: false,
+        isSacrifice: false,
+      })
+    ).toBe('blunder');
+  });
+
+  it('converts UCI lines to SAN and includes valid DEMO_GAME', () => {
+    const startFen = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
+    expect(uciLineToSan(startFen, ['e2e4', 'e7e5', 'g1f3', 'b8c6'])).toEqual([
+      'e4',
+      'e5',
+      'Nf3',
+      'Nc6',
+    ]);
+    expect(DEMO_GAME.pgn).toContain('Re8#');
+    expect(DEMO_GAME.opening?.name).toContain('Italiana');
+  });
+
+  it('generates Italian coach text for classifications', () => {
+    const startFen = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
+    const afterE4 = 'rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1';
+    const text = buildItalianCoachText({
+      classification: 'blunder',
+      san: 'e4',
+      bestMoveSan: 'd4',
+      fenBefore: startFen,
+      fenAfter: afterE4,
+      to: 'e4',
+      color: 'w',
+      winDrop: 25,
+    });
+    expect(text).toContain('Blunder');
+    expect(text).toContain('d4');
+  });
+
+  it('computes instant quick review from Lichess evals', () => {
+    const sampleGame: StoredGame = {
+      id: 'test-lichess-1',
+      playedAt: Date.now(),
+      speed: 'blitz',
+      rated: true,
+      whiteName: 'Mario',
+      whiteRating: 1450,
+      blackName: 'Luigi',
+      blackRating: 1440,
+      userColor: 'w',
+      result: 'win',
+      status: 'mate',
+      pgn: '1. e4 e5 2. Nf3 Nc6 3. Bc4 Bc5 4. c3',
+      opening: { eco: 'C53', name: 'Italian Game', ply: 6 },
+      lichessEvals: [
+        { eval: 25 },
+        { eval: 20 },
+        { eval: 30 },
+        { eval: 25 },
+        { eval: 35 },
+        { eval: 30 },
+        { eval: 40 },
+      ],
+      source: 'lichess',
+    };
+
+    const review = computeQuickReviewFromLichessEvals(sampleGame);
+    expect(review).not.toBeNull();
+    expect(review?.isQuickLichessEval).toBe(true);
+    expect(review?.moves.length).toBe(7);
+    expect(review?.whiteAccuracy).toBeGreaterThan(90);
+    expect(review?.moves[0].classification).toBe('book');
+  });
+});
+
+describe('openingsBook', () => {
+  it('matches Partita Italiana, Londra, and Siciliana', () => {
+    expect(matchOpeningBook(['e4', 'e5', 'Nf3', 'Nc6', 'Bc4', 'Bc5', 'c3']).openingName).toContain(
+      'Gioco Piano'
+    );
+    expect(matchOpeningBook(['e4', 'e5', 'Nf3', 'Nc6', 'Bc4', 'Bc5', 'd3']).openingName).toContain(
+      'Gioco Pianissimo'
+    );
+    expect(matchOpeningBook(['d4', 'd5', 'Bf4']).openingName).toContain('Londra');
+    expect(matchOpeningBook(['e4', 'c5', 'Nf3', 'd6', 'd4', 'cxd4', 'Nxd4', 'Nf6', 'Nc3', 'g6']).openingName).toContain(
+      'Siciliana'
+    );
+  });
+
+  it('guides next move in Opening Lab', () => {
+    const italiana = CURATED_OPENINGS.find((o) => o.id === 'italiana-gioco-piano')!;
+    expect(italiana).toBeDefined();
+    const step = getNextOpeningMove(italiana, ['e4', 'e5', 'Nf3', 'Nc6']);
+    expect(step.inLine).toBe(true);
+    expect(step.nextMove?.san).toBe('Bc4');
+    expect(step.nextMove?.from).toBe('f1');
+    expect(step.nextMove?.to).toBe('c4');
+  });
+});

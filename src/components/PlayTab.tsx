@@ -1,0 +1,588 @@
+import { useEffect, useRef, useState } from 'react';
+import { Chess } from 'chess.js';
+import { Cpu, Flag, Handshake, Info, LogIn, LogOut, ShieldCheck, Swords, Users } from 'lucide-react';
+import {
+  abortBoardGame,
+  acceptIncomingChallenge,
+  challengeLichessAi,
+  challengeLichessUser,
+  createBoardSeek,
+  declineIncomingChallenge,
+  offerOrAcceptDraw,
+  resignBoardGame,
+  sendBoardMove,
+  streamBoardGame,
+  streamIncomingEvents,
+  type IncomingEvent,
+} from '../services/lichessBoardApi';
+import { clearStoredAccessToken, startLichessLogin } from '../services/lichessAuth';
+import { playGameEndSound, playMoveSound } from '../services/sound';
+import type { Speed, StoredGame } from '../types/chess';
+import { ChessBoardView } from './ChessBoardView';
+
+interface PlayTabProps {
+  accessToken: string | null;
+  username: string;
+  onDisconnected: () => void;
+  onGameFinished: (gameId: string) => void;
+  onOpenCoachForGame: (game: StoredGame) => void;
+}
+
+function formatMs(ms: number): string {
+  const totalSec = Math.max(0, Math.floor(ms / 1000));
+  const m = Math.floor(totalSec / 60);
+  const s = totalSec % 60;
+  return `${m}:${String(s).padStart(2, '0')}`;
+}
+
+function mapSpeed(raw?: string): Speed {
+  if (raw === 'bullet' || raw === 'blitz' || raw === 'rapid' || raw === 'classical' || raw === 'correspondence') {
+    return raw;
+  }
+  return 'rapid';
+}
+
+export function PlayTab({
+  accessToken,
+  username,
+  onDisconnected,
+  onGameFinished,
+  onOpenCoachForGame,
+}: PlayTabProps) {
+  const [seeking, setSeeking] = useState(false);
+  const [statusMsg, setStatusMsg] = useState<string | null>(null);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [incomingChallenge, setIncomingChallenge] = useState<IncomingEvent['challenge'] | null>(null);
+
+  const [friendName, setFriendName] = useState('');
+  const [friendMinutes, setFriendMinutes] = useState(5);
+  const [aiLevel, setAiLevel] = useState(3);
+
+  // Active game state
+  const [activeGameId, setActiveGameId] = useState<string | null>(null);
+  const [userColor, setUserColor] = useState<'w' | 'b'>('w');
+  const [whiteName, setWhiteName] = useState('Bianco');
+  const [blackName, setBlackName] = useState('Nero');
+  const [fen, setFen] = useState(() => new Chess().fen());
+  const [plyCount, setPlyCount] = useState(0);
+  const [lastMove, setLastMove] = useState<[string, string] | undefined>(undefined);
+  const [wtime, setWtime] = useState(0);
+  const [btime, setBtime] = useState(0);
+  const [gameStatus, setGameStatus] = useState<string>('started');
+  const [finishedGame, setFinishedGame] = useState<StoredGame | null>(null);
+
+  const seekAbortRef = useRef<AbortController | null>(null);
+
+  // Listen to incoming Lichess events (gameStart / gameFinish / challenge)
+  useEffect(() => {
+    if (!accessToken) return;
+    const ctrl = new AbortController();
+
+    void streamIncomingEvents(
+      accessToken,
+      (ev) => {
+        if (ev.type === 'gameStart' && ev.game) {
+          setSeeking(false);
+          setStatusMsg(null);
+          setIncomingChallenge(null);
+          setFinishedGame(null);
+          setActiveGameId(ev.game.gameId);
+          setUserColor(ev.game.color === 'black' ? 'b' : 'w');
+        } else if (ev.type === 'gameFinish' && ev.game) {
+          playGameEndSound();
+          onGameFinished(ev.game.gameId);
+        } else if (ev.type === 'challenge' && ev.challenge) {
+          setIncomingChallenge(ev.challenge);
+        } else if (ev.type === 'challengeCanceled') {
+          setIncomingChallenge(null);
+        }
+      },
+      ctrl.signal
+    ).catch(() => undefined);
+
+    return () => ctrl.abort();
+  }, [accessToken, onGameFinished]);
+
+  // Smooth local countdown clock during active game
+  useEffect(() => {
+    if (!activeGameId || (gameStatus !== 'started' && gameStatus !== 'created') || plyCount < 2) {
+      return;
+    }
+    const turn = fen.split(' ')[1] === 'b' ? 'b' : 'w';
+    const interval = setInterval(() => {
+      if (turn === 'w') {
+        setWtime((t) => Math.max(0, t - 250));
+      } else {
+        setBtime((t) => Math.max(0, t - 250));
+      }
+    }, 250);
+    return () => clearInterval(interval);
+  }, [activeGameId, gameStatus, plyCount, fen]);
+
+  // Stream active board game
+  useEffect(() => {
+    if (!accessToken || !activeGameId) return;
+    const ctrl = new AbortController();
+    let localColor: 'w' | 'b' = userColor;
+    let wN = whiteName;
+    let bN = blackName;
+    let detectedSpeed: Speed = 'rapid';
+
+    void streamBoardGame(
+      accessToken,
+      activeGameId,
+      (ev) => {
+        let movesStr = '';
+        let st = 'started';
+        let winner: 'white' | 'black' | undefined;
+
+        if (ev.type === 'gameFull' && ev.state) {
+          wN = ev.white?.name ?? (ev.white?.aiLevel ? `Stockfish ${ev.white.aiLevel}` : 'Bianco');
+          bN = ev.black?.name ?? (ev.black?.aiLevel ? `Stockfish ${ev.black.aiLevel}` : 'Nero');
+          detectedSpeed = mapSpeed(ev.speed);
+          setWhiteName(wN);
+          setBlackName(bN);
+          if (username && ev.black?.id?.toLowerCase() === username.toLowerCase()) {
+            localColor = 'b';
+            setUserColor('b');
+          } else {
+            localColor = 'w';
+            setUserColor('w');
+          }
+          movesStr = ev.state.moves;
+          setWtime(ev.state.wtime);
+          setBtime(ev.state.btime);
+          st = ev.state.status;
+          winner = ev.state.winner;
+        } else if (ev.type === 'gameState') {
+          movesStr = ev.moves ?? '';
+          if (ev.wtime !== undefined) setWtime(ev.wtime);
+          if (ev.btime !== undefined) setBtime(ev.btime);
+          st = ev.status ?? 'started';
+          winner = ev.winner;
+        } else {
+          return;
+        }
+
+        const c = new Chess();
+        const uciList = movesStr.trim() ? movesStr.trim().split(/\s+/) : [];
+        let last: [string, string] | undefined;
+        let lastSan: string | undefined;
+        for (const uci of uciList) {
+          try {
+            const m = c.move({
+              from: uci.slice(0, 2),
+              to: uci.slice(2, 4),
+              promotion: uci.length > 4 ? uci[4] : undefined,
+            });
+            if (m) {
+              last = [m.from, m.to];
+              lastSan = m.san;
+            }
+          } catch {
+            break;
+          }
+        }
+        if (lastSan && ev.type === 'gameState') {
+          playMoveSound(lastSan);
+        }
+        setFen(c.fen());
+        setPlyCount(uciList.length);
+        setLastMove(last);
+        setGameStatus(st);
+
+        if (st !== 'started' && st !== 'created') {
+          let result: 'win' | 'loss' | 'draw' = 'draw';
+          if (winner === 'white') result = localColor === 'w' ? 'win' : 'loss';
+          else if (winner === 'black') result = localColor === 'b' ? 'win' : 'loss';
+
+          setFinishedGame({
+            id: activeGameId,
+            playedAt: Date.now(),
+            speed: detectedSpeed,
+            rated: false,
+            whiteName: wN,
+            blackName: bN,
+            userColor: localColor,
+            result,
+            status: st,
+            pgn: c.pgn(),
+            uciMoves: uciList,
+            source: 'lichess',
+          });
+        }
+      },
+      ctrl.signal
+    ).catch((err) => {
+      if (err instanceof DOMException && err.name === 'AbortError') return;
+      setErrorMsg(err instanceof Error ? err.message : 'Connessione partita interrotta');
+    });
+
+    return () => ctrl.abort();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [accessToken, activeGameId]);
+
+  const startSeek = async (timeMinutes: number, incrementSeconds: number, days?: number) => {
+    if (!accessToken) return;
+    setErrorMsg(null);
+    setSeeking(true);
+    setStatusMsg(
+      days
+        ? `Cerco partita Corrispondenza (${days}g)...`
+        : `Cerco avversario ${timeMinutes}+${incrementSeconds}...`
+    );
+    const ctrl = new AbortController();
+    seekAbortRef.current = ctrl;
+    try {
+      await createBoardSeek(
+        accessToken,
+        { timeMinutes, incrementSeconds, rated: true, days },
+        ctrl.signal
+      );
+    } catch (err) {
+      if (!(err instanceof DOMException && err.name === 'AbortError')) {
+        setErrorMsg(err instanceof Error ? err.message : 'Errore ricerca partita');
+      }
+      setSeeking(false);
+      setStatusMsg(null);
+    }
+  };
+
+  const handleCancelSeek = () => {
+    seekAbortRef.current?.abort();
+    setSeeking(false);
+    setStatusMsg(null);
+  };
+
+  const handleUserMove = (from: string, to: string, promotion?: string) => {
+    if (!accessToken || !activeGameId || gameStatus !== 'started') return;
+    const uci = `${from}${to}${promotion ?? ''}`;
+    void sendBoardMove(accessToken, activeGameId, uci).catch((err) => {
+      setErrorMsg(err instanceof Error ? err.message : 'Mossa non valida');
+    });
+  };
+
+  if (!accessToken) {
+    return (
+      <div className="px-3 pt-4 pb-24 flex flex-col gap-3 max-w-[500px] mx-auto w-full">
+        <div className="rounded-2xl bg-[#161b22] border border-[#2c3545] p-4 flex flex-col gap-3">
+          <div className="flex items-center gap-2 text-base font-bold text-white">
+            <Swords className="w-5 h-5 text-emerald-400" />
+            Gioca sui server ufficiali Lichess
+          </div>
+          <p className="text-xs text-slate-300 leading-relaxed">
+            Accedi con il tuo account Lichess (OAuth2 sicuro) per giocare partite{' '}
+            <strong>Rapid, Classical, Corrispondenza</strong>, sfidare amici (anche Blitz) o
+            l&apos;AI di Lichess direttamente da qui. Appena finisci, puoi aprire il{' '}
+            <strong>Chess Coach</strong> con un tocco.
+          </p>
+          <button
+            type="button"
+            onClick={() => void startLichessLogin()}
+            className="h-11 rounded-xl bg-emerald-500 text-slate-950 font-bold text-sm flex items-center justify-center gap-2 active:scale-95"
+          >
+            <LogIn className="w-4 h-4" />
+            Accedi con Lichess
+          </button>
+        </div>
+
+        <div className="rounded-2xl bg-[#161b22] border border-[#2c3545] p-3.5 flex gap-2.5 text-xs text-slate-400">
+          <Info className="w-4 h-4 text-cyan-400 shrink-0 mt-0.5" />
+          <div>
+            Per regolamento Lichess (Board API), le partite pubbliche{' '}
+            <strong className="text-slate-200">Bullet e Blitz</strong> si giocano su lichess.org,
+            ma vengono comunque importate e analizzate automaticamente nel nostro Chess Coach!
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  if (activeGameId) {
+    const isEnded = gameStatus !== 'started' && gameStatus !== 'created';
+    const chessTurn = fen.split(' ')[1] as 'w' | 'b';
+    const isMyTurn = chessTurn === userColor && !isEnded;
+
+    return (
+      <div className="px-3 pt-2.5 pb-24 flex flex-col gap-2.5 max-w-[500px] mx-auto w-full">
+        <div className="flex items-center justify-between px-2 py-1.5 rounded-xl bg-emerald-950/40 border border-emerald-500/30 text-[11px] text-emerald-200">
+          <span className="flex items-center gap-1.5 font-semibold">
+            <ShieldCheck className="w-3.5 h-3.5" />
+            Fair Play attivo: motore e guida disabilitati
+          </span>
+          <span className="font-bold">
+            {isMyTurn ? 'Tocca a te' : isEnded ? 'Finita' : 'Turno avv.'}
+          </span>
+        </div>
+
+        {/* Opponent clock */}
+        <div className="flex items-center justify-between px-2 text-xs">
+          <span className="font-bold text-slate-200">
+            {userColor === 'w' ? blackName : whiteName}
+          </span>
+          <span className="px-2.5 py-1 rounded-lg bg-[#161b22] border border-[#2c3545] font-mono font-bold text-slate-100">
+            {formatMs(userColor === 'w' ? btime : wtime)}
+          </span>
+        </div>
+
+        <ChessBoardView
+          fen={fen}
+          orientation={userColor === 'w' ? 'white' : 'black'}
+          interactive={isMyTurn}
+          movableColor={userColor === 'w' ? 'white' : 'black'}
+          lastMove={lastMove}
+          onUserMove={handleUserMove}
+        />
+
+        {/* User clock */}
+        <div className="flex items-center justify-between px-2 text-xs">
+          <span className="font-bold text-emerald-300">
+            {userColor === 'w' ? whiteName : blackName} (Tu)
+          </span>
+          <span className="px-2.5 py-1 rounded-lg bg-[#161b22] border border-[#2c3545] font-mono font-bold text-white">
+            {formatMs(userColor === 'w' ? wtime : btime)}
+          </span>
+        </div>
+
+        {errorMsg && <p className="text-xs text-red-400 px-1">{errorMsg}</p>}
+
+        {isEnded && finishedGame ? (
+          <div className="rounded-2xl bg-[#161b22] border border-emerald-500/40 p-3 flex flex-col gap-2">
+            <div className="text-sm font-bold text-white">Partita conclusa ({gameStatus})</div>
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => onOpenCoachForGame(finishedGame)}
+                className="h-11 rounded-xl bg-emerald-500 text-slate-950 font-bold text-xs active:scale-95"
+              >
+                Analizza con il Coach
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setActiveGameId(null);
+                  setFinishedGame(null);
+                }}
+                className="h-11 rounded-xl bg-[#1f2631] border border-[#2c3545] text-xs font-semibold"
+              >
+                Nuova partita
+              </button>
+            </div>
+          </div>
+        ) : (
+          <div className="grid grid-cols-3 gap-2">
+            <button
+              type="button"
+              onClick={() => void abortBoardGame(accessToken, activeGameId)}
+              className="h-10 rounded-xl bg-[#161b22] border border-[#2c3545] text-xs font-semibold text-slate-300"
+            >
+              Annulla
+            </button>
+            <button
+              type="button"
+              onClick={() => void offerOrAcceptDraw(accessToken, activeGameId)}
+              className="h-10 rounded-xl bg-[#161b22] border border-[#2c3545] text-xs font-semibold text-slate-200 flex items-center justify-center gap-1"
+            >
+              <Handshake className="w-3.5 h-3.5" />
+              Patta
+            </button>
+            <button
+              type="button"
+              onClick={() => void resignBoardGame(accessToken, activeGameId)}
+              className="h-10 rounded-xl bg-red-500/20 border border-red-500/40 text-xs font-semibold text-red-300 flex items-center justify-center gap-1"
+            >
+              <Flag className="w-3.5 h-3.5" />
+              Abbandona
+            </button>
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  return (
+    <div className="px-3 pt-3 pb-24 flex flex-col gap-3 max-w-[500px] mx-auto w-full">
+      <div className="rounded-2xl bg-[#161b22] border border-[#2c3545] p-3 flex items-center justify-between">
+        <div>
+          <div className="text-xs text-slate-400">Connesso a Lichess come</div>
+          <div className="text-sm font-bold text-emerald-400">
+            {username || 'Account collegato'}
+          </div>
+        </div>
+        <button
+          type="button"
+          onClick={() => {
+            clearStoredAccessToken();
+            onDisconnected();
+          }}
+          className="px-3 py-1.5 rounded-xl bg-[#1f2631] border border-[#2c3545] text-xs text-slate-300 flex items-center gap-1"
+        >
+          <LogOut className="w-3.5 h-3.5" />
+          Esci
+        </button>
+      </div>
+
+      {/* Incoming Challenge Banner */}
+      {incomingChallenge && (
+        <div className="rounded-2xl bg-cyan-950/40 border border-cyan-500/50 p-3 flex items-center justify-between gap-2">
+          <div className="text-xs">
+            <div className="font-bold text-cyan-200">
+              Sfida da {incomingChallenge.challenger?.name ?? 'Utente'}
+            </div>
+            <div className="text-slate-300">
+              {incomingChallenge.speed ?? ''} {incomingChallenge.timeControl?.show ?? ''}
+            </div>
+          </div>
+          <div className="flex gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => {
+                void acceptIncomingChallenge(accessToken, incomingChallenge.id).catch((e) =>
+                  setErrorMsg(e instanceof Error ? e.message : 'Errore')
+                );
+              }}
+              className="px-3 py-1.5 rounded-xl bg-emerald-500 text-slate-950 font-bold text-xs"
+            >
+              Accetta
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                void declineIncomingChallenge(accessToken, incomingChallenge.id);
+                setIncomingChallenge(null);
+              }}
+              className="px-2.5 py-1.5 rounded-xl bg-[#1f2631] text-slate-300 text-xs"
+            >
+              Rifiuta
+            </button>
+          </div>
+        </div>
+      )}
+
+      {seeking && (
+        <div className="rounded-2xl bg-emerald-950/40 border border-emerald-500/40 p-3 flex items-center justify-between">
+          <span className="text-xs font-semibold text-emerald-200">{statusMsg}</span>
+          <button
+            type="button"
+            onClick={handleCancelSeek}
+            className="px-3 py-1 rounded-lg bg-red-500/20 border border-red-400/40 text-xs font-bold text-red-200"
+          >
+            Annulla
+          </button>
+        </div>
+      )}
+
+      {errorMsg && <p className="text-xs text-red-400 px-1">{errorMsg}</p>}
+
+      {/* Quick Start Grid */}
+      <div className="rounded-2xl bg-[#161b22] border border-[#2c3545] p-3">
+        <div className="text-xs font-bold text-slate-200 mb-2">Partita pubblica Lichess</div>
+        <div className="grid grid-cols-2 gap-2">
+          {[
+            { label: 'Rapid 10+0', m: 10, inc: 0 },
+            { label: 'Rapid 10+5', m: 10, inc: 5 },
+            { label: 'Rapid 15+10', m: 15, inc: 10 },
+            { label: 'Classical 30+0', m: 30, inc: 0 },
+          ].map((tc) => (
+            <button
+              key={tc.label}
+              type="button"
+              disabled={seeking}
+              onClick={() => void startSeek(tc.m, tc.inc)}
+              className="h-12 rounded-xl bg-[#0e1116] border border-[#2c3545] text-xs font-bold text-white active:scale-95 disabled:opacity-40"
+            >
+              {tc.label}
+            </button>
+          ))}
+        </div>
+        <button
+          type="button"
+          disabled={seeking}
+          onClick={() => void startSeek(0, 0, 2)}
+          className="w-full mt-2 h-10 rounded-xl bg-[#0e1116] border border-[#2c3545] text-xs font-semibold text-slate-300"
+        >
+          Corrispondenza (2 giorni / mossa)
+        </button>
+      </div>
+
+      {/* Challenge Friend (supports Blitz too) */}
+      <div className="rounded-2xl bg-[#161b22] border border-[#2c3545] p-3 flex flex-col gap-2">
+        <div className="flex items-center gap-1.5 text-xs font-bold text-slate-200">
+          <Users className="w-4 h-4 text-cyan-400" />
+          Sfida un amico (anche Blitz)
+        </div>
+        <div className="flex gap-2">
+          <input
+            type="text"
+            value={friendName}
+            onChange={(e) => setFriendName(e.target.value)}
+            placeholder="Username amico"
+            className="flex-1 bg-[#0e1116] border border-[#2c3545] rounded-xl px-3 py-2 text-xs text-white"
+          />
+          <select
+            value={friendMinutes}
+            onChange={(e) => setFriendMinutes(Number(e.target.value))}
+            className="bg-[#0e1116] border border-[#2c3545] rounded-xl px-2 py-2 text-xs text-white"
+          >
+            <option value={3}>3+0</option>
+            <option value={5}>5+0</option>
+            <option value={10}>10+0</option>
+          </select>
+          <button
+            type="button"
+            disabled={!friendName.trim()}
+            onClick={() => {
+              setErrorMsg(null);
+              void challengeLichessUser(accessToken, friendName, {
+                clockLimit: friendMinutes * 60,
+                clockIncrement: 0,
+              }).catch((err) =>
+                setErrorMsg(err instanceof Error ? err.message : 'Sfida fallita')
+              );
+            }}
+            className="px-3 rounded-xl bg-cyan-500 text-slate-950 font-bold text-xs disabled:opacity-40"
+          >
+            Sfida
+          </button>
+        </div>
+      </div>
+
+      {/* Challenge Lichess AI */}
+      <div className="rounded-2xl bg-[#161b22] border border-[#2c3545] p-3 flex items-center justify-between gap-2">
+        <div className="flex items-center gap-2 text-xs font-bold text-slate-200">
+          <Cpu className="w-4 h-4 text-emerald-400" />
+          Stockfish Lichess
+        </div>
+        <div className="flex items-center gap-2">
+          <select
+            value={aiLevel}
+            onChange={(e) => setAiLevel(Number(e.target.value))}
+            className="bg-[#0e1116] border border-[#2c3545] rounded-xl px-2 py-1.5 text-xs text-white"
+          >
+            {[1, 2, 3, 4, 5, 6, 7, 8].map((lvl) => (
+              <option key={lvl} value={lvl}>
+                Livello {lvl}
+              </option>
+            ))}
+          </select>
+          <button
+            type="button"
+            onClick={() => {
+              setErrorMsg(null);
+              void challengeLichessAi(accessToken, {
+                level: aiLevel,
+                clockLimit: 600,
+                clockIncrement: 0,
+              }).catch((err) =>
+                setErrorMsg(err instanceof Error ? err.message : 'Errore sfida AI')
+              );
+            }}
+            className="px-3 py-1.5 rounded-xl bg-emerald-500 text-slate-950 font-bold text-xs"
+          >
+            Gioca
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
