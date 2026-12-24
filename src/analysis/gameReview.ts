@@ -7,7 +7,10 @@ import type {
   StoredGame,
 } from '../types/chess';
 import { stockfishService } from '../services/stockfish';
-import { buildItalianCoachText, isPieceSacrificedOrHanging } from './coachItalian';
+import {
+  buildItalianCoachText,
+  isGenuineMaterialSacrifice,
+} from './coachItalian';
 import { matchOpeningBook } from './openingsBook';
 
 export interface ClassificationMeta {
@@ -159,6 +162,7 @@ export interface ClassifyMoveInput {
   secondBestWin?: number;
   isBook: boolean;
   isSacrifice: boolean;
+  ply?: number;
   isCheckmateDelivered?: boolean;
   mateBeforeForMover?: boolean;
   mateAfterForMover?: boolean;
@@ -191,6 +195,7 @@ export function classifyMove(input: ClassifyMoveInput): MoveClassification {
     secondBestWin,
     isBook,
     isSacrifice,
+    ply = 10,
     isCheckmateDelivered,
     mateBeforeForMover,
     mateAfterForMover,
@@ -199,7 +204,7 @@ export function classifyMove(input: ClassifyMoveInput): MoveClassification {
   } = input;
 
   if (isBook) return 'book';
-  if (isCheckmateDelivered) return isSacrifice ? 'brilliant' : 'best';
+  if (isCheckmateDelivered) return 'best';
 
   const winDrop = Math.max(0, winBefore - winAfter);
   const isEngineTop = bestUci ? playedUci === bestUci : winDrop <= 0.5;
@@ -212,8 +217,17 @@ export function classifyMove(input: ClassifyMoveInput): MoveClassification {
     return 'blunder';
   }
 
-  // Brilliant: top move (or nearly top) involving a genuine piece sacrifice when not already crushing
-  if (isSacrifice && winDrop <= 2.5 && !alreadyCompletelyWinning && winAfter >= 45) {
+  // Brilliant: genuine non-trade sacrifice that is top/near-top, has a clear edge over 2nd best, and isn't already trivially won
+  const hasClearEdgeOverSecond =
+    secondBestWin === undefined ? Boolean(mateAfterForMover) : winAfter - secondBestWin >= 6;
+  if (
+    isSacrifice &&
+    ply >= 7 &&
+    (isEngineTop || winDrop <= 1.5) &&
+    !alreadyCompletelyWinning &&
+    winAfter >= 48 &&
+    (hasClearEdgeOverSecond || Boolean(mateAfterForMover))
+  ) {
     return 'brilliant';
   }
 
@@ -578,7 +592,8 @@ export async function analyzeGameWithStockfish(
     const isBook = bookMatch.inBook || isLichessOpeningPly;
 
     const isSacrifice =
-      !isBook && isPieceSacrificedOrHanging(step.fenBefore, step.fenAfter, step.to, step.color);
+      !isBook &&
+      isGenuineMaterialSacrifice(step.fenBefore, step.fenAfter, step.from, step.to, step.color);
     const isCheckmateDelivered = step.san.includes('#');
 
     const classification = classifyMove({
@@ -589,6 +604,7 @@ export async function analyzeGameWithStockfish(
       secondBestWin,
       isBook,
       isSacrifice,
+      ply: step.ply,
       isCheckmateDelivered,
       mateBeforeForMover:
         before.mate !== undefined && ((step.color === 'w' && before.mate > 0) || (step.color === 'b' && before.mate < 0)),
@@ -596,7 +612,7 @@ export async function analyzeGameWithStockfish(
         after.mate !== undefined && ((step.color === 'w' && after.mate > 0) || (step.color === 'b' && after.mate < 0)),
       mateAfterForOpponent:
         after.mate !== undefined && ((step.color === 'w' && after.mate < 0) || (step.color === 'b' && after.mate > 0)),
-      alreadyCompletelyWinning: winBefore >= 92,
+      alreadyCompletelyWinning: winBefore >= 85,
     });
 
     const bestMoveSan = before.bestUci ? uciToSan(step.fenBefore, before.bestUci) : undefined;

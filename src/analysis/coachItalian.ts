@@ -65,6 +65,103 @@ export function isPieceSacrificedOrHanging(
   return false;
 }
 
+/**
+ * Computes net material loss if the opponent makes the cheapest legal capture on `square`
+ * and `defenderColor` recaptures if legally possible, minus `alreadyWonValue` captured on the move.
+ */
+function netLossOnSquare(
+  boardAfter: Chess,
+  square: string,
+  defenderColor: 'w' | 'b',
+  alreadyWonValue: number
+): number {
+  const piece = boardAfter.get(square as Parameters<Chess['get']>[0]);
+  if (!piece || piece.color !== defenderColor || piece.type === 'p' || piece.type === 'k') {
+    return 0;
+  }
+
+  const oppCaptures = boardAfter
+    .moves({ verbose: true })
+    .filter((m) => m.to === square && m.captured);
+  if (oppCaptures.length === 0) return 0;
+
+  oppCaptures.sort((a, b) => PIECE_VALUES[a.piece] - PIECE_VALUES[b.piece]);
+  const cheapestOpp = oppCaptures[0];
+
+  const afterOppCap = new Chess(boardAfter.fen());
+  const playedOpp = afterOppCap.move({
+    from: cheapestOpp.from,
+    to: cheapestOpp.to,
+    promotion: cheapestOpp.promotion,
+  });
+  if (!playedOpp) return 0;
+
+  const canRecapture = afterOppCap
+    .moves({ verbose: true })
+    .some((m) => m.to === square && m.captured);
+
+  const pieceVal = PIECE_VALUES[piece.type];
+  if (!canRecapture) {
+    return pieceVal - alreadyWonValue;
+  }
+  return pieceVal - alreadyWonValue - PIECE_VALUES[cheapestOpp.piece];
+}
+
+/**
+ * Strict check for genuine material sacrifices worthy of a Brilliant (!!) badge:
+ * excludes equal trades/recaptures, 1-move checkmates, and forced/trivial positions.
+ */
+export function isGenuineMaterialSacrifice(
+  fenBefore: string,
+  fenAfter: string,
+  _fromSquare: string,
+  toSquare: string,
+  moverColor: 'w' | 'b'
+): boolean {
+  const before = new Chess(fenBefore);
+  const after = new Chess(fenAfter);
+
+  if (after.isCheckmate()) return false;
+  if (before.moves().length < 3) return false;
+
+  const movedPiece = after.get(toSquare as Parameters<Chess['get']>[0]);
+  if (!movedPiece || movedPiece.color !== moverColor) return false;
+
+  // Determine material captured on toSquare (including en passant)
+  const victimBefore = before.get(toSquare as Parameters<Chess['get']>[0]);
+  let capturedVal = victimBefore ? PIECE_VALUES[victimBefore.type] : 0;
+  if (!victimBefore && movedPiece.type === 'p' && _fromSquare[0] !== toSquare[0]) {
+    capturedVal = 1;
+  }
+
+  // Case A: The moved piece itself (N, B, R, Q) is sacrificed for >= 2 net points
+  if (movedPiece.type !== 'p' && movedPiece.type !== 'k') {
+    if (netLossOnSquare(after, toSquare, moverColor, capturedVal) >= 2) {
+      return true;
+    }
+  }
+
+  // Case B: Another non-pawn piece is left en prise as a counter-attacking sacrifice
+  if (capturedVal <= 1) {
+    const files = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'];
+    const ranks = ['1', '2', '3', '4', '5', '6', '7', '8'];
+    for (const f of files) {
+      for (const r of ranks) {
+        const sq = `${f}${r}`;
+        if (sq === toSquare) continue;
+        const p = after.get(sq as Parameters<Chess['get']>[0]);
+        if (p && p.color === moverColor && p.type !== 'p' && p.type !== 'k') {
+          if (netLossOnSquare(after, sq, moverColor, capturedVal) >= 2) {
+            return true;
+          }
+        }
+      }
+    }
+  }
+
+  return false;
+}
+
 export function buildItalianCoachText(params: {
   classification: MoveClassification;
   san: string;

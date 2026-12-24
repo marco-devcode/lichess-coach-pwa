@@ -343,6 +343,13 @@ export function CoachTab({
       </div>
 
       {/* Games list */}
+      {games.length > 0 && (
+        <div className="px-1 text-[11px] text-slate-400">
+          <strong className="text-slate-300">Prec. %</strong> = precisione media delle tue mosse
+          rispetto a Stockfish (0-100%).
+        </div>
+      )}
+
       {filteredGames.length === 0 ? (
         <div className="rounded-2xl bg-[#161b22] border border-[#2c3545] p-6 text-center text-xs text-slate-400">
           {games.length === 0
@@ -398,9 +405,18 @@ export function CoachTab({
 
                 <div className="flex flex-col items-end gap-1.5 shrink-0">
                   {rev && (
-                    <div className="flex items-center gap-1 text-xs font-bold text-emerald-300 tabular-nums">
+                    <div
+                      title="Precisione media delle tue mosse rispetto a Stockfish (0-100%)"
+                      className={`flex items-center gap-1 text-xs font-bold tabular-nums ${
+                        rev.userAccuracy >= 80
+                          ? 'text-emerald-300'
+                          : rev.userAccuracy >= 65
+                            ? 'text-amber-300'
+                            : 'text-rose-300'
+                      }`}
+                    >
                       <CheckCircle2 className="w-3.5 h-3.5" />
-                      {rev.userAccuracy}%
+                      Prec. {rev.userAccuracy}%
                     </div>
                   )}
 

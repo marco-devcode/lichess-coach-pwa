@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { buildItalianCoachText } from './coachItalian';
+import { Chess } from 'chess.js';
+import { buildItalianCoachText, isGenuineMaterialSacrifice } from './coachItalian';
 import { createBoardSeek } from '../services/lichessBoardApi';
 import { computePeriodSummary } from './eloStats';
 import {
@@ -47,8 +48,10 @@ describe('gameReview math & classification', () => {
         bestUci: 'c4f7',
         winBefore: 55,
         winAfter: 72,
+        secondBestWin: 52,
         isBook: false,
         isSacrifice: true,
+        ply: 15,
       })
     ).toBe('brilliant');
 
@@ -371,5 +374,74 @@ describe('checkmate evaluation fix & eloStats', () => {
     expect(monthly.gamesCount).toBe(3);
     expect(monthly.eloDelta).toBe(42);
     expect(monthly.peakElo).toBe(1512);
+  });
+});
+
+describe('isGenuineMaterialSacrifice & strict brilliant rules', () => {
+  it('rejects equal trades like Bxd2+ (B for N) and Nxe6 (N for B)', () => {
+    // Real Gioco Piano: White has Bd2, Black plays Bxd2+, White recaptures Nbxd2
+    const c1 = new Chess();
+    for (const m of ['e4', 'e5', 'Nf3', 'Nc6', 'Bc4', 'Bc5', 'c3', 'Nf6', 'd4', 'exd4', 'cxd4', 'Bb4+', 'Bd2']) {
+      c1.move(m);
+    }
+    const fenBeforeTrade = c1.fen();
+    c1.move('Bxd2+');
+    const fenAfterTrade = c1.fen();
+    expect(isGenuineMaterialSacrifice(fenBeforeTrade, fenAfterTrade, 'b4', 'd2', 'b')).toBe(
+      false
+    );
+
+    // Position where White Knight on c5 takes Bishop on e6, recaptured by pawn f7xe6
+    const c2 = new Chess('r2q1rk1/pp2ppbp/2n1b1p1/2N5/8/8/PPPPPPPP/R1BQKB1R w KQ - 0 10');
+    const fenBeforeNxe6 = c2.fen();
+    c2.move('Nxe6');
+    const fenAfterNxe6 = c2.fen();
+    expect(isGenuineMaterialSacrifice(fenBeforeNxe6, fenAfterNxe6, 'c5', 'e6', 'w')).toBe(false);
+  });
+
+  it('detects true Greek Gift sacrifice (Bxh7+ Kxh7) and Exchange sacrifice (Rxc3 bxc3)', () => {
+    // Greek Gift: White Bishop on d3 takes h7 pawn, Black King can legally capture Kxh7
+    const gg = new Chess('r1bq1rk1/pppn1ppp/4pn2/3p4/1b1P4/2NBPN2/PP3PPP/R1BQK2R w KQ - 0 8');
+    const fenBeforeGG = gg.fen();
+    gg.move('Bxh7+');
+    const fenAfterGG = gg.fen();
+    expect(isGenuineMaterialSacrifice(fenBeforeGG, fenAfterGG, 'd3', 'h7', 'w')).toBe(true);
+
+    // Pure Exchange sacrifice: White Rook on c1 takes Knight on c3, Black pawn b4xc3 (no recapture) -> net -2
+    const ex = new Chess('r4rk1/pp1q1ppp/2n1p3/3p4/1p6/2nP4/P4PPP/2R2RK1 w - - 0 16');
+    const fenBeforeEx = ex.fen();
+    ex.move('Rxc3');
+    const fenAfterEx = ex.fen();
+    expect(isGenuineMaterialSacrifice(fenBeforeEx, fenAfterEx, 'c1', 'c3', 'w')).toBe(true);
+  });
+
+  it('does not mark non-unique sacrifices or 1-move checkmates as brilliant', () => {
+    // Non-unique sacrifice (2nd best move is almost equally good) -> 'best'
+    expect(
+      classifyMove({
+        playedUci: 'd3h7',
+        bestUci: 'd3h7',
+        winBefore: 55,
+        winAfter: 65,
+        secondBestWin: 64,
+        isBook: false,
+        isSacrifice: true,
+        ply: 15,
+      })
+    ).toBe('best');
+
+    // 1-move checkmate even if piece is attacked -> 'best'
+    expect(
+      classifyMove({
+        playedUci: 'e1e8',
+        bestUci: 'e1e8',
+        winBefore: 99,
+        winAfter: 100,
+        isBook: false,
+        isSacrifice: true,
+        isCheckmateDelivered: true,
+        ply: 39,
+      })
+    ).toBe('best');
   });
 });

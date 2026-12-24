@@ -194,17 +194,14 @@ export function GameReviewScreen({
           </button>
         </div>
 
-        {review.isQuickLichessEval && (
-          <button
-            type="button"
-            onClick={() => onReanalyzeFull(game)}
-            disabled={isAnalyzingThis}
-            className="px-2.5 py-1 rounded-lg bg-cyan-500/20 border border-cyan-400/40 text-cyan-200 text-[11px] font-semibold active:scale-95 disabled:opacity-50"
-          >
-            {isAnalyzingThis ? 'Analisi...' : 'Analisi Coach'}
-          </button>
-        )}
-        {!review.isQuickLichessEval && <div className="w-12" />}
+        <button
+          type="button"
+          onClick={() => onReanalyzeFull(game)}
+          disabled={isAnalyzingThis}
+          className="px-2.5 py-1 rounded-lg bg-cyan-500/20 border border-cyan-400/40 text-cyan-200 text-[11px] font-semibold active:scale-95 disabled:opacity-50"
+        >
+          {isAnalyzingThis ? 'Analisi...' : review.isQuickLichessEval ? 'Analisi Coach' : 'Rianalizza'}
+        </button>
       </div>
 
       {subTab === 'board' ? (
