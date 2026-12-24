@@ -4,3 +4,5 @@ dist
 .env*
 *.local
 public/stockfish
+
+.vercel

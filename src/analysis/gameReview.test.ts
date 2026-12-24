@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { buildItalianCoachText } from './coachItalian';
+import { createBoardSeek } from '../services/lichessBoardApi';
 import {
   classifyMove,
   computeMoveAccuracy,
@@ -226,5 +227,41 @@ describe('openingsBook', () => {
     expect(step.nextMove?.san).toBe('Bc4');
     expect(step.nextMove?.from).toBe('f1');
     expect(step.nextMove?.to).toBe('c4');
+  });
+});
+
+describe('createBoardSeek', () => {
+  it('reads the full response stream and formats standard Rapid seek params', async () => {
+    let readCount = 0;
+    const stream = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        readCount++;
+        if (readCount <= 2) {
+          controller.enqueue(new Uint8Array([10]));
+        } else {
+          controller.close();
+        }
+      },
+    });
+
+    let capturedBody = '';
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = (async (_url: unknown, init?: RequestInit) => {
+      capturedBody = String(init?.body ?? '');
+      return new Response(stream, { status: 200 });
+    }) as typeof fetch;
+
+    try {
+      const ctrl = new AbortController();
+      await createBoardSeek('tok123', { timeMinutes: 10, incrementSeconds: 0, rated: true }, ctrl.signal);
+      expect(readCount).toBe(3);
+      expect(capturedBody).toContain('variant=standard');
+      expect(capturedBody).toContain('time=10');
+      expect(capturedBody).toContain('increment=0');
+      expect(capturedBody).toContain('rated=true');
+      expect(capturedBody).not.toContain('color=random');
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
   });
 });

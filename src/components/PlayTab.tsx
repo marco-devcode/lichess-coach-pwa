@@ -1,6 +1,17 @@
 import { useEffect, useRef, useState } from 'react';
 import { Chess } from 'chess.js';
-import { Cpu, Flag, Handshake, Info, LogIn, LogOut, ShieldCheck, Swords, Users } from 'lucide-react';
+import {
+  Cpu,
+  Flag,
+  Handshake,
+  Info,
+  LogIn,
+  LogOut,
+  Play,
+  ShieldCheck,
+  Swords,
+  Users,
+} from 'lucide-react';
 import {
   abortBoardGame,
   acceptIncomingChallenge,
@@ -8,12 +19,14 @@ import {
   challengeLichessUser,
   createBoardSeek,
   declineIncomingChallenge,
+  fetchNowPlaying,
   offerOrAcceptDraw,
   resignBoardGame,
   sendBoardMove,
   streamBoardGame,
   streamIncomingEvents,
   type IncomingEvent,
+  type NowPlayingGame,
 } from '../services/lichessBoardApi';
 import { clearStoredAccessToken, startLichessLogin } from '../services/lichessAuth';
 import { playGameEndSound, playMoveSound } from '../services/sound';
@@ -35,8 +48,20 @@ function formatMs(ms: number): string {
   return `${m}:${String(s).padStart(2, '0')}`;
 }
 
+function formatSec(sec: number): string {
+  const m = Math.floor(sec / 60);
+  const s = sec % 60;
+  return `${m}:${String(s).padStart(2, '0')}`;
+}
+
 function mapSpeed(raw?: string): Speed {
-  if (raw === 'bullet' || raw === 'blitz' || raw === 'rapid' || raw === 'classical' || raw === 'correspondence') {
+  if (
+    raw === 'bullet' ||
+    raw === 'blitz' ||
+    raw === 'rapid' ||
+    raw === 'classical' ||
+    raw === 'correspondence'
+  ) {
     return raw;
   }
   return 'rapid';
@@ -50,9 +75,14 @@ export function PlayTab({
   onOpenCoachForGame,
 }: PlayTabProps) {
   const [seeking, setSeeking] = useState(false);
+  const [seekSeconds, setSeekSeconds] = useState(0);
+  const [ratedSeek, setRatedSeek] = useState(true);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
-  const [incomingChallenge, setIncomingChallenge] = useState<IncomingEvent['challenge'] | null>(null);
+  const [incomingChallenge, setIncomingChallenge] = useState<IncomingEvent['challenge'] | null>(
+    null
+  );
+  const [ongoingGames, setOngoingGames] = useState<NowPlayingGame[]>([]);
 
   const [friendName, setFriendName] = useState('');
   const [friendMinutes, setFriendMinutes] = useState(5);
@@ -72,36 +102,112 @@ export function PlayTab({
   const [finishedGame, setFinishedGame] = useState<StoredGame | null>(null);
 
   const seekAbortRef = useRef<AbortController | null>(null);
+  const knownGameIdsRef = useRef<Set<string>>(new Set());
 
-  // Listen to incoming Lichess events (gameStart / gameFinish / challenge)
+  // Abort any active seek on unmount
+  useEffect(() => {
+    return () => {
+      seekAbortRef.current?.abort();
+    };
+  }, []);
+
+  // Check active Lichess games on mount
+  useEffect(() => {
+    if (!accessToken || activeGameId) return;
+    let cancelled = false;
+    void fetchNowPlaying(accessToken)
+      .then((list) => {
+        if (!cancelled) {
+          setOngoingGames(list);
+          knownGameIdsRef.current = new Set(list.map((g) => g.gameId));
+        }
+      })
+      .catch((err) => {
+        if (!cancelled && err instanceof Error && err.message === 'UNAUTHORIZED') {
+          setErrorMsg('Sessione Lichess scaduta: esci e riaccedi.');
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [accessToken, activeGameId]);
+
+  // Listen to incoming Lichess events with auto-reconnect
   useEffect(() => {
     if (!accessToken) return;
     const ctrl = new AbortController();
 
-    void streamIncomingEvents(
-      accessToken,
-      (ev) => {
-        if (ev.type === 'gameStart' && ev.game) {
-          setSeeking(false);
-          setStatusMsg(null);
-          setIncomingChallenge(null);
-          setFinishedGame(null);
-          setActiveGameId(ev.game.gameId);
-          setUserColor(ev.game.color === 'black' ? 'b' : 'w');
-        } else if (ev.type === 'gameFinish' && ev.game) {
-          playGameEndSound();
-          onGameFinished(ev.game.gameId);
-        } else if (ev.type === 'challenge' && ev.challenge) {
-          setIncomingChallenge(ev.challenge);
-        } else if (ev.type === 'challengeCanceled') {
-          setIncomingChallenge(null);
+    const runLoop = async () => {
+      while (!ctrl.signal.aborted) {
+        try {
+          await streamIncomingEvents(
+            accessToken,
+            (ev) => {
+              if (ev.type === 'gameStart' && ev.game) {
+                seekAbortRef.current?.abort();
+                setSeeking(false);
+                setStatusMsg(null);
+                setIncomingChallenge(null);
+                setFinishedGame(null);
+                setActiveGameId(ev.game.gameId);
+                setUserColor(ev.game.color === 'black' ? 'b' : 'w');
+              } else if (ev.type === 'gameFinish' && ev.game) {
+                playGameEndSound();
+                onGameFinished(ev.game.gameId);
+              } else if (ev.type === 'challenge' && ev.challenge) {
+                setIncomingChallenge(ev.challenge);
+              } else if (ev.type === 'challengeCanceled') {
+                setIncomingChallenge(null);
+              }
+            },
+            ctrl.signal
+          );
+        } catch (err) {
+          if (ctrl.signal.aborted) break;
+          if (err instanceof Error && err.message === 'UNAUTHORIZED') {
+            setErrorMsg('Sessione Lichess scaduta: esci e riaccedi.');
+            break;
+          }
         }
-      },
-      ctrl.signal
-    ).catch(() => undefined);
+        if (!ctrl.signal.aborted) {
+          await new Promise((r) => setTimeout(r, 2500));
+        }
+      }
+    };
 
+    void runLoop();
     return () => ctrl.abort();
   }, [accessToken, onGameFinished]);
+
+  // Fallback polling & elapsed timer while seeking
+  useEffect(() => {
+    if (!seeking || !accessToken) return;
+    setSeekSeconds(0);
+    const secTimer = setInterval(() => {
+      setSeekSeconds((s) => s + 1);
+    }, 1000);
+
+    const pollTimer = setInterval(() => {
+      void fetchNowPlaying(accessToken)
+        .then((list) => {
+          const fresh = list.find((g) => !knownGameIdsRef.current.has(g.gameId));
+          if (fresh) {
+            seekAbortRef.current?.abort();
+            setSeeking(false);
+            setStatusMsg(null);
+            setFinishedGame(null);
+            setUserColor(fresh.color === 'black' ? 'b' : 'w');
+            setActiveGameId(fresh.gameId);
+          }
+        })
+        .catch(() => undefined);
+    }, 2500);
+
+    return () => {
+      clearInterval(secTimer);
+      clearInterval(pollTimer);
+    };
+  }, [seeking, accessToken]);
 
   // Smooth local countdown clock during active game
   useEffect(() => {
@@ -224,32 +330,62 @@ export function PlayTab({
 
   const startSeek = async (timeMinutes: number, incrementSeconds: number, days?: number) => {
     if (!accessToken) return;
+    seekAbortRef.current?.abort();
     setErrorMsg(null);
+
+    try {
+      const current = await fetchNowPlaying(accessToken);
+      knownGameIdsRef.current = new Set(current.map((g) => g.gameId));
+    } catch {
+      // continue even if pre-check fails
+    }
+
     setSeeking(true);
     setStatusMsg(
       days
         ? `Cerco partita Corrispondenza (${days}g)...`
-        : `Cerco avversario ${timeMinutes}+${incrementSeconds}...`
+        : `Cerco avversario ${timeMinutes}+${incrementSeconds} (${ratedSeek ? 'Classificata' : 'Amichevole'})...`
     );
+
     const ctrl = new AbortController();
     seekAbortRef.current = ctrl;
+
     try {
       await createBoardSeek(
         accessToken,
-        { timeMinutes, incrementSeconds, rated: true, days },
+        { timeMinutes, incrementSeconds, rated: ratedSeek, days },
         ctrl.signal
       );
+      // Stream ended naturally without abort: check if game started via poll
+      if (!ctrl.signal.aborted) {
+        const after = await fetchNowPlaying(accessToken).catch(() => []);
+        const fresh = after.find((g) => !knownGameIdsRef.current.has(g.gameId));
+        if (fresh) {
+          setFinishedGame(null);
+          setUserColor(fresh.color === 'black' ? 'b' : 'w');
+          setActiveGameId(fresh.gameId);
+        }
+      }
     } catch (err) {
       if (!(err instanceof DOMException && err.name === 'AbortError')) {
-        setErrorMsg(err instanceof Error ? err.message : 'Errore ricerca partita');
+        if (err instanceof Error && err.message === 'UNAUTHORIZED') {
+          setErrorMsg('Sessione Lichess scaduta: esci e riaccedi.');
+        } else {
+          setErrorMsg(err instanceof Error ? err.message : 'Errore ricerca partita');
+        }
       }
-      setSeeking(false);
-      setStatusMsg(null);
+    } finally {
+      if (seekAbortRef.current === ctrl) {
+        seekAbortRef.current = null;
+        setSeeking(false);
+        setStatusMsg(null);
+      }
     }
   };
 
   const handleCancelSeek = () => {
     seekAbortRef.current?.abort();
+    seekAbortRef.current = null;
     setSeeking(false);
     setStatusMsg(null);
   };
@@ -412,6 +548,7 @@ export function PlayTab({
         <button
           type="button"
           onClick={() => {
+            handleCancelSeek();
             clearStoredAccessToken();
             onDisconnected();
           }}
@@ -421,6 +558,33 @@ export function PlayTab({
           Esci
         </button>
       </div>
+
+      {/* Ongoing Games Banner */}
+      {ongoingGames.length > 0 && (
+        <div className="rounded-2xl bg-emerald-950/40 border border-emerald-500/50 p-3 flex flex-col gap-2">
+          <div className="text-xs font-bold text-emerald-200">
+            Hai {ongoingGames.length} partita in corso su Lichess
+          </div>
+          {ongoingGames.map((g) => (
+            <div key={g.gameId} className="flex items-center justify-between gap-2 text-xs">
+              <span className="text-slate-200 truncate">
+                vs {g.opponent?.username ?? 'Avversario'} ({g.speed})
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  setUserColor(g.color === 'black' ? 'b' : 'w');
+                  setActiveGameId(g.gameId);
+                }}
+                className="px-3 py-1.5 rounded-xl bg-emerald-500 text-slate-950 font-bold text-xs flex items-center gap-1 shrink-0"
+              >
+                <Play className="w-3 h-3 fill-current" />
+                Riprendi
+              </button>
+            </div>
+          ))}
+        </div>
+      )}
 
       {/* Incoming Challenge Banner */}
       {incomingChallenge && (
@@ -460,15 +624,29 @@ export function PlayTab({
       )}
 
       {seeking && (
-        <div className="rounded-2xl bg-emerald-950/40 border border-emerald-500/40 p-3 flex items-center justify-between">
-          <span className="text-xs font-semibold text-emerald-200">{statusMsg}</span>
-          <button
-            type="button"
-            onClick={handleCancelSeek}
-            className="px-3 py-1 rounded-lg bg-red-500/20 border border-red-400/40 text-xs font-bold text-red-200"
-          >
-            Annulla
-          </button>
+        <div className="rounded-2xl bg-emerald-950/40 border border-emerald-500/40 p-3 flex flex-col gap-2">
+          <div className="flex items-center justify-between gap-2">
+            <div className="min-w-0">
+              <div className="text-xs font-semibold text-emerald-200 truncate">{statusMsg}</div>
+              <div className="text-[11px] text-emerald-300/80 tabular-nums">
+                Attesa: {formatSec(seekSeconds)}
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={handleCancelSeek}
+              className="px-3 py-1.5 rounded-lg bg-red-500/20 border border-red-400/40 text-xs font-bold text-red-200 shrink-0"
+            >
+              Annulla
+            </button>
+          </div>
+          {seekSeconds >= 20 && (
+            <p className="text-[11px] text-slate-300 leading-relaxed border-t border-emerald-500/20 pt-2">
+              La Board API pubblica la richiesta nella Lobby di Lichess (più lenta del Quick
+              Pairing del sito). Se non trovi subito avversari, prova <strong>Rapid 10+0</strong>{' '}
+              oppure sfida un amico o Stockfish qui sotto.
+            </p>
+          )}
         </div>
       )}
 
@@ -476,7 +654,29 @@ export function PlayTab({
 
       {/* Quick Start Grid */}
       <div className="rounded-2xl bg-[#161b22] border border-[#2c3545] p-3">
-        <div className="text-xs font-bold text-slate-200 mb-2">Partita pubblica Lichess</div>
+        <div className="flex items-center justify-between mb-2">
+          <div className="text-xs font-bold text-slate-200">Partita pubblica Lichess (Lobby)</div>
+          <div className="flex bg-[#0e1116] rounded-lg p-0.5 border border-[#2c3545]">
+            <button
+              type="button"
+              onClick={() => setRatedSeek(true)}
+              className={`px-2 py-0.5 rounded-md text-[10px] font-bold ${
+                ratedSeek ? 'bg-emerald-500 text-slate-950' : 'text-slate-400'
+              }`}
+            >
+              Classificata
+            </button>
+            <button
+              type="button"
+              onClick={() => setRatedSeek(false)}
+              className={`px-2 py-0.5 rounded-md text-[10px] font-bold ${
+                !ratedSeek ? 'bg-emerald-500 text-slate-950' : 'text-slate-400'
+              }`}
+            >
+              Amichevole
+            </button>
+          </div>
+        </div>
         <div className="grid grid-cols-2 gap-2">
           {[
             { label: 'Rapid 10+0', m: 10, inc: 0 },
@@ -573,9 +773,16 @@ export function PlayTab({
                 level: aiLevel,
                 clockLimit: 600,
                 clockIncrement: 0,
-              }).catch((err) =>
-                setErrorMsg(err instanceof Error ? err.message : 'Errore sfida AI')
-              );
+              })
+                .then((res) => {
+                  if (res?.id) {
+                    setFinishedGame(null);
+                    setActiveGameId(res.id);
+                  }
+                })
+                .catch((err) =>
+                  setErrorMsg(err instanceof Error ? err.message : 'Errore sfida AI')
+                );
             }}
             className="px-3 py-1.5 rounded-xl bg-emerald-500 text-slate-950 font-bold text-xs"
           >

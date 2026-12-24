@@ -55,6 +55,9 @@ async function readNdjsonStream<T>(
     signal,
   });
 
+  if (res.status === 401) {
+    throw new Error('UNAUTHORIZED');
+  }
   if (!res.ok || !res.body) {
     throw new Error(`Stream Lichess interrotto (${res.status})`);
   }
@@ -104,6 +107,35 @@ export function streamBoardGame(
   );
 }
 
+export interface NowPlayingGame {
+  gameId: string;
+  fullId: string;
+  color: 'white' | 'black';
+  speed: string;
+  fen: string;
+  lastMove?: string;
+  isMyTurn: boolean;
+  opponent?: {
+    id?: string;
+    username?: string;
+    rating?: number;
+  };
+}
+
+export async function fetchNowPlaying(token: string): Promise<NowPlayingGame[]> {
+  const res = await fetch('https://lichess.org/api/account/playing', {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  if (res.status === 401) {
+    throw new Error('UNAUTHORIZED');
+  }
+  if (!res.ok) {
+    throw new Error(`Errore lettura partite in corso (${res.status})`);
+  }
+  const data = (await res.json()) as { nowPlaying?: NowPlayingGame[] };
+  return Array.isArray(data.nowPlaying) ? data.nowPlaying : [];
+}
+
 export async function createBoardSeek(
   token: string,
   opts: {
@@ -117,8 +149,11 @@ export async function createBoardSeek(
 ): Promise<void> {
   const body = new URLSearchParams({
     rated: String(opts.rated ?? true),
-    color: opts.color ?? 'random',
+    variant: 'standard',
   });
+  if (opts.color === 'white' || opts.color === 'black') {
+    body.set('color', opts.color);
+  }
   if (opts.days) {
     body.set('days', String(opts.days));
   } else {
@@ -126,7 +161,7 @@ export async function createBoardSeek(
     body.set('increment', String(opts.incrementSeconds));
   }
 
-  // Note: /api/board/seek keeps the HTTP stream open until matched or aborted
+  // Lichess keeps the seek active ONLY while the HTTP response body stream stays open & read
   const res = await fetch('https://lichess.org/api/board/seek', {
     method: 'POST',
     headers: {
@@ -137,9 +172,29 @@ export async function createBoardSeek(
     signal,
   });
 
+  if (res.status === 401) {
+    throw new Error('UNAUTHORIZED');
+  }
   if (!res.ok) {
     const errText = await res.text().catch(() => '');
     throw new Error(errText || `Impossibile creare la ricerca (${res.status})`);
+  }
+
+  if (!res.body) return;
+  const reader = res.body.getReader();
+  const onAbort = () => {
+    void reader.cancel().catch(() => undefined);
+  };
+  signal.addEventListener('abort', onAbort, { once: true });
+
+  try {
+    while (!signal.aborted) {
+      const { done } = await reader.read();
+      if (done) break;
+    }
+  } finally {
+    signal.removeEventListener('abort', onAbort);
+    void reader.cancel().catch(() => undefined);
   }
 }
 
