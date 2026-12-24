@@ -508,6 +508,11 @@ export function GameReviewScreen({
               })}
             </div>
           </div>
+
+          <p className="text-[11px] text-slate-500 text-center px-2">
+            Modello di classificazione: Expected Points V2 (stile Chess.com / En Croissant)
+            calibrato sul tuo ELO.
+          </p>
         </div>
       )}
     </div>

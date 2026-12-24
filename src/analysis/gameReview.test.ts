@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { Chess } from 'chess.js';
-import { buildItalianCoachText, isGenuineMaterialSacrifice } from './coachItalian';
+import {
+  buildItalianCoachText,
+  isGenuineMaterialSacrifice,
+  staticExchangeEval,
+} from './coachItalian';
 import { createBoardSeek } from '../services/lichessBoardApi';
 import { computePeriodSummary } from './eloStats';
 import {
@@ -9,6 +13,7 @@ import {
   computeQuickReviewFromLichessEvals,
   cpToWinPercent,
   DEMO_GAME,
+  detectGreatReason,
   getTerminalEval,
   uciLineToSan,
 } from './gameReview';
@@ -64,6 +69,7 @@ describe('gameReview math & classification', () => {
         secondBestWin: 45,
         isBook: false,
         isSacrifice: false,
+        playerElo: 1500,
       })
     ).toBe('great');
 
@@ -443,5 +449,87 @@ describe('isGenuineMaterialSacrifice & strict brilliant rules', () => {
         ply: 39,
       })
     ).toBe('best');
+  });
+});
+
+describe('Expected Points V2, recursive SEE, Elo scaling, Great & Miss', () => {
+  it('computes recursive SEE for equal trade vs pure sacrifice', () => {
+    const c = new Chess();
+    for (const m of ['e4', 'e5', 'Nf3', 'Nc6', 'Bc4', 'Bc5', 'c3', 'Nf6', 'd4', 'exd4', 'cxd4', 'Bb4+', 'Bd2', 'Bxd2+']) {
+      c.move(m);
+    }
+    expect(staticExchangeEval(c, 'd2')).toBe(3);
+  });
+
+  it('rejects check-escape captures as sacrifices', () => {
+    const c = new Chess('rnbqk2r/pppp1ppp/5n2/2b1p3/4P3/2NP1N2/PPPb1PPP/R2QK2R w KQkq - 0 7');
+    const fenBefore = c.fen();
+    c.move('Qxd2');
+    const fenAfter = c.fen();
+    expect(isGenuineMaterialSacrifice(fenBefore, fenAfter, 'd1', 'd2', 'w')).toBe(false);
+  });
+
+  it('applies Chess.com Expected Points V2 standard thresholds', () => {
+    const base = { playedUci: 'a2a3', bestUci: 'e2e4', isBook: false, isSacrifice: false };
+    expect(classifyMove({ ...base, winBefore: 50, winAfter: 49.7 })).toBe('best'); // EPL 0.003
+    expect(classifyMove({ ...base, winBefore: 50, winAfter: 48.5 })).toBe('excellent'); // EPL 0.015
+    expect(classifyMove({ ...base, winBefore: 50, winAfter: 46.0 })).toBe('good'); // EPL 0.04
+    expect(classifyMove({ ...base, winBefore: 50, winAfter: 42.0 })).toBe('inaccuracy'); // EPL 0.08
+    expect(classifyMove({ ...base, winBefore: 50, winAfter: 35.0 })).toBe('mistake'); // EPL 0.15
+    expect(classifyMove({ ...base, winBefore: 50, winAfter: 25.0 })).toBe('blunder'); // EPL 0.25
+  });
+
+  it('scales Brilliant thresholds by player ELO', () => {
+    const sharpSac = {
+      playedUci: 'd3h7',
+      bestUci: 'd3h7',
+      winBefore: 55,
+      winAfter: 65,
+      secondBestWin: 58, // +7% gap over 2nd best
+      isBook: false,
+      isSacrifice: true,
+      ply: 16,
+    };
+    expect(classifyMove({ ...sharpSac, playerElo: 1000 })).toBe('brilliant');
+    expect(classifyMove({ ...sharpSac, playerElo: 2100 })).toBe('best');
+  });
+
+  it('detects Great (Only Move, Equalizer, Punisher) and Miss after opponent blunder', () => {
+    const eq = {
+      playedUci: 'g1f3',
+      bestUci: 'g1f3',
+      winBefore: 48,
+      winAfter: 48,
+      secondBestWin: 28,
+      isBook: false,
+      isSacrifice: false,
+    };
+    expect(detectGreatReason(eq)).toBe('equalize');
+    expect(classifyMove(eq)).toBe('great');
+
+    const pun = {
+      playedUci: 'd1h5',
+      bestUci: 'd1h5',
+      winBefore: 70,
+      winAfter: 70,
+      secondBestWin: 50,
+      prevMoveWasError: true,
+      isBook: false,
+      isSacrifice: false,
+    };
+    expect(detectGreatReason(pun)).toBe('punish');
+    expect(classifyMove(pun)).toBe('great');
+
+    expect(
+      classifyMove({
+        playedUci: 'a2a3',
+        bestUci: 'd1h5',
+        winBefore: 65,
+        winAfter: 50,
+        prevMoveWasError: true,
+        isBook: false,
+        isSacrifice: false,
+      })
+    ).toBe('miss');
   });
 });

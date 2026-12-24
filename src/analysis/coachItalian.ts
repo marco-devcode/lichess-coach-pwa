@@ -66,55 +66,42 @@ export function isPieceSacrificedOrHanging(
 }
 
 /**
- * Computes net material loss if the opponent makes the cheapest legal capture on `square`
- * and `defenderColor` recaptures if legally possible, minus `alreadyWonValue` captured on the move.
+ * Recursive Static Exchange Evaluation (SEE) on `square` for the current side to move on `board`.
+ * Returns net material gain (>= 0) if the side to move initiates optimal captures on `square`.
  */
-function netLossOnSquare(
-  boardAfter: Chess,
-  square: string,
-  defenderColor: 'w' | 'b',
-  alreadyWonValue: number
-): number {
-  const piece = boardAfter.get(square as Parameters<Chess['get']>[0]);
-  if (!piece || piece.color !== defenderColor || piece.type === 'p' || piece.type === 'k') {
-    return 0;
-  }
+export function staticExchangeEval(board: Chess, square: string, depth = 0): number {
+  if (depth >= 8) return 0;
+  const target = board.get(square as Parameters<Chess['get']>[0]);
+  if (!target) return 0;
 
-  const oppCaptures = boardAfter
+  const captures = board
     .moves({ verbose: true })
     .filter((m) => m.to === square && m.captured);
-  if (oppCaptures.length === 0) return 0;
+  if (captures.length === 0) return 0;
 
-  oppCaptures.sort((a, b) => PIECE_VALUES[a.piece] - PIECE_VALUES[b.piece]);
-  const cheapestOpp = oppCaptures[0];
+  captures.sort((a, b) => PIECE_VALUES[a.piece] - PIECE_VALUES[b.piece]);
+  const leastAttacker = captures[0];
 
-  const afterOppCap = new Chess(boardAfter.fen());
-  const playedOpp = afterOppCap.move({
-    from: cheapestOpp.from,
-    to: cheapestOpp.to,
-    promotion: cheapestOpp.promotion,
+  const next = new Chess(board.fen());
+  const played = next.move({
+    from: leastAttacker.from,
+    to: leastAttacker.to,
+    promotion: leastAttacker.promotion,
   });
-  if (!playedOpp) return 0;
+  if (!played) return 0;
 
-  const canRecapture = afterOppCap
-    .moves({ verbose: true })
-    .some((m) => m.to === square && m.captured);
-
-  const pieceVal = PIECE_VALUES[piece.type];
-  if (!canRecapture) {
-    return pieceVal - alreadyWonValue;
-  }
-  return pieceVal - alreadyWonValue - PIECE_VALUES[cheapestOpp.piece];
+  const gain = PIECE_VALUES[target.type] - staticExchangeEval(next, square, depth + 1);
+  return Math.max(0, gain);
 }
 
 /**
  * Strict check for genuine material sacrifices worthy of a Brilliant (!!) badge:
- * excludes equal trades/recaptures, 1-move checkmates, and forced/trivial positions.
+ * excludes check-escapes, equal trades/recaptures, 1-move checkmates, and forced/trivial positions.
  */
 export function isGenuineMaterialSacrifice(
   fenBefore: string,
   fenAfter: string,
-  _fromSquare: string,
+  fromSquare: string,
   toSquare: string,
   moverColor: 'w' | 'b'
 ): boolean {
@@ -122,6 +109,7 @@ export function isGenuineMaterialSacrifice(
   const after = new Chess(fenAfter);
 
   if (after.isCheckmate()) return false;
+  if (before.inCheck()) return false;
   if (before.moves().length < 3) return false;
 
   const movedPiece = after.get(toSquare as Parameters<Chess['get']>[0]);
@@ -130,18 +118,19 @@ export function isGenuineMaterialSacrifice(
   // Determine material captured on toSquare (including en passant)
   const victimBefore = before.get(toSquare as Parameters<Chess['get']>[0]);
   let capturedVal = victimBefore ? PIECE_VALUES[victimBefore.type] : 0;
-  if (!victimBefore && movedPiece.type === 'p' && _fromSquare[0] !== toSquare[0]) {
+  if (!victimBefore && movedPiece.type === 'p' && fromSquare[0] !== toSquare[0]) {
     capturedVal = 1;
   }
 
-  // Case A: The moved piece itself (N, B, R, Q) is sacrificed for >= 2 net points
+  // Case A: The moved piece itself (N, B, R, Q) is sacrificed for >= 2 net points via recursive SEE
   if (movedPiece.type !== 'p' && movedPiece.type !== 'k') {
-    if (netLossOnSquare(after, toSquare, moverColor, capturedVal) >= 2) {
+    const oppGain = staticExchangeEval(after, toSquare);
+    if (oppGain - capturedVal >= 2) {
       return true;
     }
   }
 
-  // Case B: Another non-pawn piece is left en prise as a counter-attacking sacrifice
+  // Case B: Another non-pawn piece is left en prise as a deliberate counter-attacking sacrifice
   if (capturedVal <= 1) {
     const files = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'];
     const ranks = ['1', '2', '3', '4', '5', '6', '7', '8'];
@@ -151,7 +140,8 @@ export function isGenuineMaterialSacrifice(
         if (sq === toSquare) continue;
         const p = after.get(sq as Parameters<Chess['get']>[0]);
         if (p && p.color === moverColor && p.type !== 'p' && p.type !== 'k') {
-          if (netLossOnSquare(after, sq, moverColor, capturedVal) >= 2) {
+          const oppGainNow = staticExchangeEval(after, sq);
+          if (oppGainNow >= 3 && oppGainNow - capturedVal >= 2) {
             return true;
           }
         }
@@ -174,6 +164,8 @@ export function buildItalianCoachText(params: {
   mateAfter?: number;
   openingTip?: string;
   winDrop: number;
+  greatReason?: 'only_move' | 'punish' | 'equalize';
+  prevMoveWasError?: boolean;
 }): string {
   const {
     classification,
@@ -187,6 +179,8 @@ export function buildItalianCoachText(params: {
     mateAfter,
     openingTip,
     winDrop,
+    greatReason,
+    prevMoveWasError,
   } = params;
 
   const after = new Chess(fenAfter);
@@ -212,6 +206,12 @@ export function buildItalianCoachText(params: {
       return `Mossa geniale (!!): ${san} sacrifica materiale con il ${pieceName} per ottenere un vantaggio decisivo o un attacco imparabile!`;
 
     case 'great':
+      if (greatReason === 'punish') {
+        return `Mossa ottima (!): ${san} punisce subito l'errore avversario ribaltando o consolidando la partita!`;
+      }
+      if (greatReason === 'equalize') {
+        return `Mossa ottima (!): ${san} era l'unica risorsa difensiva per salvare la partita e tornare in parita!`;
+      }
       return `Mossa ottima (!): ${san} era praticamente l'unica mossa per mantenere il vantaggio e trovare il piano giusto.`;
 
     case 'best':
@@ -246,6 +246,9 @@ export function buildItalianCoachText(params: {
     case 'miss': {
       if (mateBefore !== undefined && mateAfter === undefined) {
         return `Occasione mancata (${san}): avevi un matto forzato in posizione!${alt}`;
+      }
+      if (prevMoveWasError) {
+        return `Occasione mancata (${san}): non hai punito l'errore appena commesso dall'avversario.${alt}`;
       }
       return `Occasione mancata (${san}): potevi sfruttare una tattica o un vantaggio netto.${alt}`;
     }

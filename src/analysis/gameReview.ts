@@ -163,11 +163,70 @@ export interface ClassifyMoveInput {
   isBook: boolean;
   isSacrifice: boolean;
   ply?: number;
+  playerElo?: number;
+  legalMovesCount?: number;
+  isTrivialRecapture?: boolean;
+  prevMoveWasError?: boolean;
   isCheckmateDelivered?: boolean;
   mateBeforeForMover?: boolean;
   mateAfterForMover?: boolean;
   mateAfterForOpponent?: boolean;
   alreadyCompletelyWinning?: boolean;
+}
+
+export function getEloThresholds(playerElo = 1500) {
+  if (playerElo < 1200) {
+    return {
+      brilliantGap: 5,
+      brilliantMaxWinBefore: 86,
+      brilliantMinWinAfter: 46,
+      brilliantAllowNearTop: true,
+      greatGap: 12,
+    };
+  }
+  if (playerElo < 1800) {
+    return {
+      brilliantGap: 8,
+      brilliantMaxWinBefore: 82,
+      brilliantMinWinAfter: 50,
+      brilliantAllowNearTop: true,
+      greatGap: 15,
+    };
+  }
+  return {
+    brilliantGap: 12,
+    brilliantMaxWinBefore: 78,
+    brilliantMinWinAfter: 52,
+    brilliantAllowNearTop: false,
+    greatGap: 18,
+  };
+}
+
+export function detectGreatReason(input: ClassifyMoveInput): 'only_move' | 'punish' | 'equalize' | undefined {
+  const {
+    playedUci,
+    bestUci,
+    winBefore,
+    winAfter,
+    secondBestWin,
+    legalMovesCount = 10,
+    isTrivialRecapture = false,
+    prevMoveWasError = false,
+    playerElo = 1500,
+  } = input;
+
+  if (secondBestWin === undefined || legalMovesCount < 3 || isTrivialRecapture) return undefined;
+  const winDrop = Math.max(0, winBefore - winAfter);
+  const isEngineTop = bestUci ? playedUci === bestUci : winDrop <= 0.5;
+  if (!isEngineTop && winDrop > 0.5) return undefined;
+
+  const eloCfg = getEloThresholds(playerElo);
+  const gap = winAfter - secondBestWin;
+
+  if (prevMoveWasError && winAfter >= 65 && gap >= 12) return 'punish';
+  if (secondBestWin <= 35 && winAfter >= 46 && gap >= 12) return 'equalize';
+  if (gap >= eloCfg.greatGap && winAfter >= 45 && winBefore < 88) return 'only_move';
+  return undefined;
 }
 
 export function getTerminalEval(fen: string): { cp: number; mate?: number } | null {
@@ -196,6 +255,9 @@ export function classifyMove(input: ClassifyMoveInput): MoveClassification {
     isBook,
     isSacrifice,
     ply = 10,
+    playerElo = 1500,
+    isTrivialRecapture = false,
+    prevMoveWasError = false,
     isCheckmateDelivered,
     mateBeforeForMover,
     mateAfterForMover,
@@ -207,46 +269,56 @@ export function classifyMove(input: ClassifyMoveInput): MoveClassification {
   if (isCheckmateDelivered) return 'best';
 
   const winDrop = Math.max(0, winBefore - winAfter);
-  const isEngineTop = bestUci ? playedUci === bestUci : winDrop <= 0.5;
+  const epl = winDrop / 100; // Expected Points Loss (0.00 .. 1.00)
+  const isEngineTop = bestUci ? playedUci === bestUci : epl <= 0.005;
+  const eloCfg = getEloThresholds(playerElo);
 
-  // Missed mate or large tactical miss when player was already ahead/equal
-  if (mateBeforeForMover && !mateAfterForMover && winDrop >= 6) {
+  // Missed forced mate or major blunder allowing mate
+  if (mateBeforeForMover && !mateAfterForMover && epl >= 0.06) {
     return 'miss';
   }
-  if (mateAfterForOpponent && !mateBeforeForMover && winDrop >= 8) {
+  if (mateAfterForOpponent && !mateBeforeForMover && epl >= 0.08) {
     return 'blunder';
   }
 
-  // Brilliant: genuine non-trade sacrifice that is top/near-top, has a clear edge over 2nd best, and isn't already trivially won
-  const hasClearEdgeOverSecond =
-    secondBestWin === undefined ? Boolean(mateAfterForMover) : winAfter - secondBestWin >= 6;
+  // Brilliant (!!): genuine non-trade sacrifice, Elo-scaled uniqueness & game-state guardrails
+  const hasClearBrilliantEdge =
+    secondBestWin === undefined
+      ? Boolean(mateAfterForMover)
+      : winAfter - secondBestWin >= eloCfg.brilliantGap;
   if (
     isSacrifice &&
     ply >= 7 &&
-    (isEngineTop || winDrop <= 1.5) &&
+    !isTrivialRecapture &&
+    (isEngineTop || (eloCfg.brilliantAllowNearTop && winDrop <= 1.2)) &&
     !alreadyCompletelyWinning &&
-    winAfter >= 48 &&
-    (hasClearEdgeOverSecond || Boolean(mateAfterForMover))
+    winBefore < eloCfg.brilliantMaxWinBefore &&
+    winAfter >= eloCfg.brilliantMinWinAfter &&
+    (hasClearBrilliantEdge || Boolean(mateAfterForMover))
   ) {
     return 'brilliant';
   }
 
-  // Great: only move (second best drops win% by >= 10%)
-  if (isEngineTop && secondBestWin !== undefined && winAfter - secondBestWin >= 10 && winAfter >= 42) {
+  // Great (!): Chess.com V2 3-case rule (only good move, equalizer, or punisher)
+  if (detectGreatReason(input) !== undefined) {
     return 'great';
   }
 
-  if (isEngineTop || winDrop <= 1.2) return 'best';
-  if (winDrop <= 3.0) return 'excellent';
-  if (winDrop <= 6.0) return 'good';
-  if (winDrop <= 11.0) return 'inaccuracy';
+  // Chess.com Expected Points V2 standard thresholds
+  if (isEngineTop || epl <= 0.005) return 'best';
+  if (epl <= 0.02) return 'excellent';
+  if (epl <= 0.05) return 'good';
+  if (epl <= 0.10) return 'inaccuracy';
 
-  // Miss: had a winning advantage (>= 75%) and threw it to draw/unclear without losing the game outright
-  if (winBefore >= 75 && winDrop > 11 && winDrop <= 22 && winAfter >= 45 && !isEngineTop) {
+  // Miss (×): failed to punish opponent's blunder/mistake OR threw away a winning advantage
+  if (prevMoveWasError && epl >= 0.10 && winAfter >= 40 && !mateAfterForOpponent) {
+    return 'miss';
+  }
+  if (winBefore >= 75 && epl >= 0.12 && winAfter >= 45 && !mateAfterForOpponent && !isEngineTop) {
     return 'miss';
   }
 
-  if (winDrop <= 20.0) return 'mistake';
+  if (epl <= 0.20) return 'mistake';
   return 'blunder';
 }
 
@@ -459,12 +531,20 @@ export function computeQuickReviewFromLichessEvals(game: StoredGame): GameReview
     const isBook = bookMatch.inBook || isLichessOpeningPly;
     const isCheckmateDelivered = step.san.includes('#');
 
+    const prevReview = moveReviews[moveReviews.length - 1];
+    const prevMoveWasError =
+      prevReview?.classification === 'mistake' || prevReview?.classification === 'blunder';
+    const playerElo = step.color === 'w' ? game.whiteRating : game.blackRating;
+
     const classification = classifyMove({
       playedUci: step.uci,
       winBefore,
       winAfter,
       isBook,
       isSacrifice: false, // Full sacrifice/brilliant detection requires local Stockfish MultiPV
+      ply: step.ply,
+      playerElo,
+      prevMoveWasError,
       isCheckmateDelivered,
       mateBeforeForMover:
         mateBefore !== undefined && ((step.color === 'w' && mateBefore > 0) || (step.color === 'b' && mateBefore < 0)),
@@ -485,6 +565,7 @@ export function computeQuickReviewFromLichessEvals(game: StoredGame): GameReview
       mateAfter,
       openingTip: bookMatch.tip,
       winDrop,
+      prevMoveWasError,
     });
 
     moveReviews.push({
@@ -596,7 +677,15 @@ export async function analyzeGameWithStockfish(
       isGenuineMaterialSacrifice(step.fenBefore, step.fenAfter, step.from, step.to, step.color);
     const isCheckmateDelivered = step.san.includes('#');
 
-    const classification = classifyMove({
+    const prevReview = moveReviews[moveReviews.length - 1];
+    const prevMoveWasError =
+      prevReview?.classification === 'mistake' || prevReview?.classification === 'blunder';
+    const isTrivialRecapture =
+      Boolean(prevReview && prevReview.to === step.to && step.san.includes('x'));
+    const legalMovesCount = new Chess(step.fenBefore).moves().length;
+    const playerElo = step.color === 'w' ? game.whiteRating : game.blackRating;
+
+    const classifyInput: ClassifyMoveInput = {
       playedUci: step.uci,
       bestUci: before.bestUci,
       winBefore,
@@ -605,6 +694,10 @@ export async function analyzeGameWithStockfish(
       isBook,
       isSacrifice,
       ply: step.ply,
+      playerElo,
+      legalMovesCount,
+      isTrivialRecapture,
+      prevMoveWasError,
       isCheckmateDelivered,
       mateBeforeForMover:
         before.mate !== undefined && ((step.color === 'w' && before.mate > 0) || (step.color === 'b' && before.mate < 0)),
@@ -613,7 +706,11 @@ export async function analyzeGameWithStockfish(
       mateAfterForOpponent:
         after.mate !== undefined && ((step.color === 'w' && after.mate < 0) || (step.color === 'b' && after.mate > 0)),
       alreadyCompletelyWinning: winBefore >= 85,
-    });
+    };
+
+    const classification = classifyMove(classifyInput);
+    const greatReason =
+      classification === 'great' ? detectGreatReason(classifyInput) : undefined;
 
     const bestMoveSan = before.bestUci ? uciToSan(step.fenBefore, before.bestUci) : undefined;
     const pvSan = before.pv ? uciLineToSan(step.fenBefore, before.pv, 4) : undefined;
@@ -630,6 +727,8 @@ export async function analyzeGameWithStockfish(
       mateAfter: after.mate,
       openingTip: bookMatch.tip,
       winDrop,
+      greatReason,
+      prevMoveWasError,
     });
 
     moveReviews.push({
