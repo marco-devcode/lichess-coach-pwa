@@ -5,14 +5,17 @@ import type {
   GameReview,
   LichessUserProfile,
   MoveClassification,
+  RatingHistorySeries,
   Speed,
   StoredGame,
 } from '../types/chess';
+import { EloOverviewCard } from './EloOverviewCard';
 
 interface StatsTabProps {
   games: StoredGame[];
   reviews: Record<string, GameReview>;
   profile: LichessUserProfile | null;
+  ratingHistory: RatingHistorySeries[];
   onAnalyzeMissing: (games: StoredGame[]) => void;
   isQueueRunning: boolean;
 }
@@ -34,6 +37,7 @@ export function StatsTab({
   games,
   reviews,
   profile,
+  ratingHistory,
   onAnalyzeMissing,
   isQueueRunning,
 }: StatsTabProps) {
@@ -136,29 +140,7 @@ export function StatsTab({
 
   return (
     <div className="px-3 pt-3 pb-24 flex flex-col gap-3 max-w-[540px] mx-auto w-full">
-      {/* Lichess Elo Ratings Strip */}
-      {profile?.perfs && (
-        <div className="grid grid-cols-4 gap-2">
-          {(
-            [
-              ['Bullet', profile.perfs.bullet?.rating],
-              ['Blitz', profile.perfs.blitz?.rating],
-              ['Rapid', profile.perfs.rapid?.rating],
-              ['Classical', profile.perfs.classical?.rating],
-            ] as const
-          ).map(([label, rating]) => (
-            <div
-              key={label}
-              className="rounded-2xl bg-[#161b22] border border-[#2c3545] p-2 text-center"
-            >
-              <div className="text-[10px] text-slate-400 uppercase font-semibold">{label}</div>
-              <div className="text-sm font-extrabold text-white tabular-nums mt-0.5">
-                {rating ?? '--'}
-              </div>
-            </div>
-          ))}
-        </div>
-      )}
+      <EloOverviewCard profile={profile} ratingHistory={ratingHistory} games={games} />
 
       {/* Filters */}
       <div className="flex flex-col gap-2">

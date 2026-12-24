@@ -159,10 +159,27 @@ export interface ClassifyMoveInput {
   secondBestWin?: number;
   isBook: boolean;
   isSacrifice: boolean;
+  isCheckmateDelivered?: boolean;
   mateBeforeForMover?: boolean;
   mateAfterForMover?: boolean;
   mateAfterForOpponent?: boolean;
   alreadyCompletelyWinning?: boolean;
+}
+
+export function getTerminalEval(fen: string): { cp: number; mate?: number } | null {
+  try {
+    const chess = new Chess(fen);
+    if (chess.isCheckmate()) {
+      // Side to move is checkmated, so the opposite color won
+      return chess.turn() === 'b' ? { cp: 10000, mate: 1 } : { cp: -10000, mate: -1 };
+    }
+    if (chess.isDraw()) {
+      return { cp: 0, mate: undefined };
+    }
+  } catch {
+    // ignore invalid fen
+  }
+  return null;
 }
 
 export function classifyMove(input: ClassifyMoveInput): MoveClassification {
@@ -174,6 +191,7 @@ export function classifyMove(input: ClassifyMoveInput): MoveClassification {
     secondBestWin,
     isBook,
     isSacrifice,
+    isCheckmateDelivered,
     mateBeforeForMover,
     mateAfterForMover,
     mateAfterForOpponent,
@@ -181,6 +199,7 @@ export function classifyMove(input: ClassifyMoveInput): MoveClassification {
   } = input;
 
   if (isBook) return 'book';
+  if (isCheckmateDelivered) return isSacrifice ? 'brilliant' : 'best';
 
   const winDrop = Math.max(0, winBefore - winAfter);
   const isEngineTop = bestUci ? playedUci === bestUci : winDrop <= 0.5;
@@ -408,10 +427,13 @@ export function computeQuickReviewFromLichessEvals(game: StoredGame): GameReview
     const prevEval = i === 0 ? { eval: 20 } : game.lichessEvals[i - 1];
     const currEval = game.lichessEvals[i] ?? prevEval;
 
+    const terminalAfter = getTerminalEval(step.fenAfter);
     const evalBeforeCp = prevEval?.eval ?? (prevEval?.mate ? (prevEval.mate > 0 ? 2000 : -2000) : 20);
-    const evalAfterCp = currEval?.eval ?? (currEval?.mate ? (currEval.mate > 0 ? 2000 : -2000) : evalBeforeCp);
+    const evalAfterCp = terminalAfter
+      ? terminalAfter.cp
+      : (currEval?.eval ?? (currEval?.mate ? (currEval.mate > 0 ? 2000 : -2000) : evalBeforeCp));
     const mateBefore = prevEval?.mate;
-    const mateAfter = currEval?.mate;
+    const mateAfter = terminalAfter ? terminalAfter.mate : currEval?.mate;
 
     const winBefore = playerWinPercent(evalBeforeCp, mateBefore, step.color);
     const winAfter = playerWinPercent(evalAfterCp, mateAfter, step.color);
@@ -421,6 +443,7 @@ export function computeQuickReviewFromLichessEvals(game: StoredGame): GameReview
     const bookMatch = matchOpeningBook(sanHistory, openingBookMaxPly);
     const isLichessOpeningPly = game.opening?.ply !== undefined && step.ply <= game.opening.ply;
     const isBook = bookMatch.inBook || isLichessOpeningPly;
+    const isCheckmateDelivered = step.san.includes('#');
 
     const classification = classifyMove({
       playedUci: step.uci,
@@ -428,6 +451,7 @@ export function computeQuickReviewFromLichessEvals(game: StoredGame): GameReview
       winAfter,
       isBook,
       isSacrifice: false, // Full sacrifice/brilliant detection requires local Stockfish MultiPV
+      isCheckmateDelivered,
       mateBeforeForMover:
         mateBefore !== undefined && ((step.color === 'w' && mateBefore > 0) || (step.color === 'b' && mateBefore < 0)),
       mateAfterForMover:
@@ -501,6 +525,15 @@ export async function analyzeGameWithStockfish(
       throw new DOMException('Analisi annullata', 'AbortError');
     }
     const fen = i < parsed.length ? parsed[i].fenBefore : parsed[parsed.length - 1].fenAfter;
+    const terminal = getTerminalEval(fen);
+    if (terminal) {
+      evals.push({
+        cp: terminal.cp,
+        mate: terminal.mate,
+      });
+      opts.onProgress?.(i + 1, totalPositions);
+      continue;
+    }
     const res = await stockfishService.evaluate(fen, {
       depth: opts.depth,
       multiPv: 2,
@@ -546,6 +579,7 @@ export async function analyzeGameWithStockfish(
 
     const isSacrifice =
       !isBook && isPieceSacrificedOrHanging(step.fenBefore, step.fenAfter, step.to, step.color);
+    const isCheckmateDelivered = step.san.includes('#');
 
     const classification = classifyMove({
       playedUci: step.uci,
@@ -555,6 +589,7 @@ export async function analyzeGameWithStockfish(
       secondBestWin,
       isBook,
       isSacrifice,
+      isCheckmateDelivered,
       mateBeforeForMover:
         before.mate !== undefined && ((step.color === 'w' && before.mate > 0) || (step.color === 'b' && before.mate < 0)),
       mateAfterForMover:

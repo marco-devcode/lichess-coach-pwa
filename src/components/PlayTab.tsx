@@ -30,12 +30,16 @@ import {
 } from '../services/lichessBoardApi';
 import { clearStoredAccessToken, startLichessLogin } from '../services/lichessAuth';
 import { playGameEndSound, playMoveSound } from '../services/sound';
-import type { Speed, StoredGame } from '../types/chess';
+import type { LichessUserProfile, RatingHistorySeries, Speed, StoredGame } from '../types/chess';
 import { ChessBoardView } from './ChessBoardView';
+import { EloOverviewCard } from './EloOverviewCard';
 
 interface PlayTabProps {
   accessToken: string | null;
   username: string;
+  profile: LichessUserProfile | null;
+  ratingHistory: RatingHistorySeries[];
+  games: StoredGame[];
   onDisconnected: () => void;
   onGameFinished: (gameId: string) => void;
   onOpenCoachForGame: (game: StoredGame) => void;
@@ -70,6 +74,9 @@ function mapSpeed(raw?: string): Speed {
 export function PlayTab({
   accessToken,
   username,
+  profile,
+  ratingHistory,
+  games,
   onDisconnected,
   onGameFinished,
   onOpenCoachForGame,
@@ -401,6 +408,8 @@ export function PlayTab({
   if (!accessToken) {
     return (
       <div className="px-3 pt-4 pb-24 flex flex-col gap-3 max-w-[500px] mx-auto w-full">
+        <EloOverviewCard profile={profile} ratingHistory={ratingHistory} games={games} />
+
         <div className="rounded-2xl bg-[#161b22] border border-[#2c3545] p-4 flex flex-col gap-3">
           <div className="flex items-center gap-2 text-base font-bold text-white">
             <Swords className="w-5 h-5 text-emerald-400" />
@@ -538,6 +547,8 @@ export function PlayTab({
 
   return (
     <div className="px-3 pt-3 pb-24 flex flex-col gap-3 max-w-[500px] mx-auto w-full">
+      <EloOverviewCard profile={profile} ratingHistory={ratingHistory} games={games} />
+
       <div className="rounded-2xl bg-[#161b22] border border-[#2c3545] p-3 flex items-center justify-between">
         <div>
           <div className="text-xs text-slate-400">Connesso a Lichess come</div>

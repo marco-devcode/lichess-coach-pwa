@@ -228,7 +228,12 @@ export function GameReviewScreen({
             </div>
           </div>
 
-          <EvalBar cp={evalCp} mate={evalMate} orientation={orientation} />
+          <EvalBar
+            cp={evalCp}
+            mate={evalMate}
+            orientation={orientation}
+            isCheckmate={Boolean(currentMove?.san.includes('#'))}
+          />
 
           <ChessBoardView
             fen={displayFen}

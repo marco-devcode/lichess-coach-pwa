@@ -24,8 +24,10 @@ export interface StoredGame {
   rated: boolean;
   whiteName: string;
   whiteRating?: number;
+  whiteRatingDiff?: number;
   blackName: string;
   blackRating?: number;
+  blackRatingDiff?: number;
   userColor: 'w' | 'b';
   result: 'win' | 'loss' | 'draw';
   status: string;
@@ -95,6 +97,17 @@ export interface AppSettings {
   autoAnalyzeNew: boolean;
   analysisPreset: AnalysisPreset;
   soundEnabled: boolean;
+}
+
+export interface RatingHistoryPoint {
+  timestamp: number; // UTC ms
+  rating: number;
+}
+
+export interface RatingHistorySeries {
+  name: string;
+  speed: Speed;
+  points: RatingHistoryPoint[];
 }
 
 export interface LichessUserProfile {

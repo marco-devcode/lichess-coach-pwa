@@ -22,6 +22,7 @@ import { analysisQueue, type QueueState } from './services/analysisQueue';
 import {
   fetchLichessGameById,
   fetchLichessGames,
+  fetchLichessRatingHistory,
   fetchLichessUser,
 } from './services/lichessApi';
 import {
@@ -44,6 +45,7 @@ import type {
   AppSettings,
   GameReview,
   LichessUserProfile,
+  RatingHistorySeries,
   StoredGame,
 } from './types/chess';
 
@@ -78,6 +80,7 @@ export function App() {
   const [activeTab, setActiveTab] = useState<TabKey>('coach');
   const [settings, setSettings] = useState<AppSettings>(loadSettings);
   const [profile, setProfile] = useState<LichessUserProfile | null>(null);
+  const [ratingHistory, setRatingHistory] = useState<RatingHistorySeries[]>([]);
   const [games, setGames] = useState<StoredGame[]>([]);
   const [reviews, setReviews] = useState<Record<string, GameReview>>({});
   const [selectedReviewGame, setSelectedReviewGame] = useState<StoredGame | null>(null);
@@ -136,15 +139,17 @@ export function App() {
       setSyncing(true);
       setSyncError(null);
       try {
-        const [fetched, userProf] = await Promise.all([
+        const [fetched, userProf, history] = await Promise.all([
           fetchLichessGames(username, {
             max: maxGames,
             until,
             token: token ?? undefined,
           }),
           fetchLichessUser(username).catch(() => null),
+          fetchLichessRatingHistory(username).catch(() => []),
         ]);
         if (userProf) setProfile(userProf);
+        if (history.length > 0) setRatingHistory(history);
 
         const existingGames = await getAllGames();
         const existingIds = new Set(existingGames.map((g) => g.id));
@@ -398,6 +403,7 @@ export function App() {
             games={games}
             reviews={reviews}
             profile={profile}
+            ratingHistory={ratingHistory}
             onAnalyzeMissing={(list) => analysisQueue.enqueueGames(list, settings.analysisPreset)}
             isQueueRunning={queueState.running}
           />
@@ -407,6 +413,9 @@ export function App() {
           <PlayTab
             accessToken={accessToken}
             username={settings.lichessUsername}
+            profile={profile}
+            ratingHistory={ratingHistory}
+            games={games}
             onDisconnected={() => setAccessToken(null)}
             onGameFinished={(gameId) => {
               if (settings.lichessUsername) {

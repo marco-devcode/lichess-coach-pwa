@@ -1,4 +1,10 @@
-import type { LichessEvalPoint, LichessUserProfile, Speed, StoredGame } from '../types/chess';
+import type {
+  LichessEvalPoint,
+  LichessUserProfile,
+  RatingHistorySeries,
+  Speed,
+  StoredGame,
+} from '../types/chess';
 
 interface LichessApiGame {
   id: string;
@@ -8,8 +14,18 @@ interface LichessApiGame {
   createdAt: number;
   lastMoveAt?: number;
   players: {
-    white: { user?: { name: string; id: string }; rating?: number; aiLevel?: number };
-    black: { user?: { name: string; id: string }; rating?: number; aiLevel?: number };
+    white: {
+      user?: { name: string; id: string };
+      rating?: number;
+      ratingDiff?: number;
+      aiLevel?: number;
+    };
+    black: {
+      user?: { name: string; id: string };
+      rating?: number;
+      ratingDiff?: number;
+      aiLevel?: number;
+    };
   };
   winner?: 'white' | 'black';
   moves?: string;
@@ -122,8 +138,10 @@ export async function fetchLichessGames(
         rated: g.rated,
         whiteName,
         whiteRating: g.players.white.rating,
+        whiteRatingDiff: g.players.white.ratingDiff,
         blackName,
         blackRating: g.players.black.rating,
+        blackRatingDiff: g.players.black.ratingDiff,
         userColor,
         result,
         status: g.status,
@@ -182,8 +200,10 @@ export async function fetchLichessGameById(
     rated: g.rated,
     whiteName,
     whiteRating: g.players.white.rating,
+    whiteRatingDiff: g.players.white.ratingDiff,
     blackName,
     blackRating: g.players.black.rating,
+    blackRatingDiff: g.players.black.ratingDiff,
     userColor,
     result,
     status: g.status,
@@ -195,4 +215,52 @@ export async function fetchLichessGameById(
     clock: g.clock,
     source: 'lichess',
   };
+}
+
+function mapHistorySpeed(name: string): Speed | null {
+  switch (name.toLowerCase()) {
+    case 'bullet':
+      return 'bullet';
+    case 'blitz':
+      return 'blitz';
+    case 'rapid':
+      return 'rapid';
+    case 'classical':
+      return 'classical';
+    case 'correspondence':
+      return 'correspondence';
+    default:
+      return null;
+  }
+}
+
+export async function fetchLichessRatingHistory(
+  username: string
+): Promise<RatingHistorySeries[]> {
+  const clean = username.trim();
+  if (!clean) return [];
+  const res = await fetch(
+    `https://lichess.org/api/user/${encodeURIComponent(clean)}/rating-history`
+  );
+  if (!res.ok) return [];
+  const raw = (await res.json()) as Array<{
+    name: string;
+    points: Array<[number, number, number, number]>;
+  }>;
+  if (!Array.isArray(raw)) return [];
+
+  const result: RatingHistorySeries[] = [];
+  for (const item of raw) {
+    const speed = mapHistorySpeed(item.name);
+    if (!speed || !Array.isArray(item.points) || item.points.length === 0) continue;
+    result.push({
+      name: item.name,
+      speed,
+      points: item.points.map(([year, month0, day, rating]) => ({
+        timestamp: Date.UTC(year, month0, day),
+        rating,
+      })),
+    });
+  }
+  return result;
 }

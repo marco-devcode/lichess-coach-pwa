@@ -1,12 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import { buildItalianCoachText } from './coachItalian';
 import { createBoardSeek } from '../services/lichessBoardApi';
+import { computePeriodSummary } from './eloStats';
 import {
   classifyMove,
   computeMoveAccuracy,
   computeQuickReviewFromLichessEvals,
   cpToWinPercent,
   DEMO_GAME,
+  getTerminalEval,
   uciLineToSan,
 } from './gameReview';
 import { CURATED_OPENINGS, getNextOpeningMove, matchOpeningBook } from './openingsBook';
@@ -263,5 +265,111 @@ describe('createBoardSeek', () => {
     } finally {
       globalThis.fetch = originalFetch;
     }
+  });
+});
+
+describe('checkmate evaluation fix & eloStats', () => {
+  it('evaluates terminal checkmate positions accurately without 99% drop', () => {
+    // Fool's mate: Black checkmates White
+    const blackMatesFen = 'rnb1kbnr/pppp1ppp/8/4p3/6Pq/5P2/PPPPP2P/RNBQKBNR w KQkq - 1 3';
+    expect(getTerminalEval(blackMatesFen)).toEqual({ cp: -10000, mate: -1 });
+
+    // Scholar's mate: White checkmates Black
+    const whiteMatesFen = 'r1bqkb1r/pppp1Qpp/2n2n2/4p3/2B1P3/8/PPPP1PPP/RNB1K1NR b KQkq - 0 4';
+    expect(getTerminalEval(whiteMatesFen)).toEqual({ cp: 10000, mate: 1 });
+
+    // Delivering checkmate is ALWAYS best (or brilliant if sacrifice), never blunder
+    expect(
+      classifyMove({
+        playedUci: 'e1e8',
+        bestUci: 'e1e8',
+        winBefore: 99,
+        winAfter: 100,
+        isBook: false,
+        isSacrifice: false,
+        isCheckmateDelivered: true,
+      })
+    ).toBe('best');
+
+    // Quick review on a game ending in checkmate keeps winAfter=100, winDrop=0
+    const mateGame: StoredGame = {
+      ...DEMO_GAME,
+      id: 'mate-test',
+      lichessEvals: Array.from({ length: 39 }, () => ({ eval: 400 })),
+    };
+    const rev = computeQuickReviewFromLichessEvals(mateGame);
+    expect(rev).not.toBeNull();
+    const lastMove = rev!.moves[rev!.moves.length - 1];
+    expect(lastMove.san).toBe('Re8#');
+    expect(lastMove.winAfter).toBe(100);
+    expect(lastMove.winDrop).toBe(0);
+    expect(lastMove.accuracy).toBe(100);
+    expect(lastMove.classification).toBe('best');
+  });
+
+  it('computes daily, weekly, and monthly ELO stats cleanly', () => {
+    const now = Date.UTC(2026, 11, 24, 12, 0, 0);
+    const dayMs = 24 * 60 * 60 * 1000;
+    const sampleGames: StoredGame[] = [
+      {
+        ...DEMO_GAME,
+        id: 'g1',
+        source: 'lichess',
+        speed: 'rapid',
+        rated: true,
+        playedAt: now - 2 * 60 * 60 * 1000, // today
+        userColor: 'w',
+        result: 'win',
+        whiteRating: 1512,
+        whiteRatingDiff: 12,
+      },
+      {
+        ...DEMO_GAME,
+        id: 'g2',
+        source: 'lichess',
+        speed: 'rapid',
+        rated: true,
+        playedAt: now - 3 * dayMs, // this week
+        userColor: 'b',
+        result: 'loss',
+        blackRating: 1500,
+        blackRatingDiff: -8,
+      },
+      {
+        ...DEMO_GAME,
+        id: 'g3',
+        source: 'lichess',
+        speed: 'rapid',
+        rated: true,
+        playedAt: now - 15 * dayMs, // this month
+        userColor: 'w',
+        result: 'win',
+        whiteRating: 1508,
+        whiteRatingDiff: 10,
+      },
+    ];
+
+    const history = {
+      name: 'Rapid',
+      speed: 'rapid' as const,
+      points: [
+        { timestamp: now - 35 * dayMs, rating: 1470 },
+        { timestamp: now - 15 * dayMs, rating: 1508 },
+        { timestamp: now, rating: 1512 },
+      ],
+    };
+
+    const daily = computePeriodSummary(sampleGames, history, 'rapid', 'day', now);
+    expect(daily.gamesCount).toBe(1);
+    expect(daily.eloDelta).toBe(12);
+
+    const weekly = computePeriodSummary(sampleGames, history, 'rapid', 'week', now);
+    expect(weekly.gamesCount).toBe(2);
+    expect(weekly.eloDelta).toBe(4);
+
+    const monthly = computePeriodSummary(sampleGames, history, 'rapid', 'month', now);
+    expect(monthly.gamesCount).toBe(3);
+    expect(monthly.eloDelta).toBe(42);
+    expect(monthly.peakElo).toBe(1512);
   });
 });

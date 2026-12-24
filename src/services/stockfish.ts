@@ -117,8 +117,15 @@ class StockfishService {
             let cp = 0;
             let mate: number | undefined;
             if (mateMatch) {
-              mate = Number(mateMatch[1]) * sign;
-              cp = mate > 0 ? 2000 : -2000;
+              const rawMate = Number(mateMatch[1]);
+              if (rawMate === 0) {
+                // Terminal checkmate: sideToMove is the checkmated player
+                mate = sideToMove === 'b' ? 1 : -1;
+                cp = mate > 0 ? 10000 : -10000;
+              } else {
+                mate = rawMate * sign;
+                cp = mate > 0 ? 2000 : -2000;
+              }
             } else if (cpMatch) {
               cp = Number(cpMatch[1]) * sign;
             }
