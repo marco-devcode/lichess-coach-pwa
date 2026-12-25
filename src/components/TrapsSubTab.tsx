@@ -5,9 +5,11 @@ import type { Key } from 'chessground/types';
 import { RotateCcw, ShieldAlert, Skull, Undo2 } from 'lucide-react';
 import { CHESS_TRAPS } from '../data/traps';
 import { playBrilliantSound, playErrorSound, playMoveSound } from '../services/sound';
+import type { BoardTheme } from '../types/chess';
 import { ChessBoardView } from './ChessBoardView';
+import { SegmentedPillControl } from './MotionUI';
 
-export function TrapsSubTab() {
+export function TrapsSubTab({ boardTheme = 'emerald' }: { boardTheme?: BoardTheme }) {
   const [userColor, setUserColor] = useState<'w' | 'b'>('w');
   const [selectedTrapId, setSelectedTrapId] = useState<string>(CHESS_TRAPS[0].id);
   const [mode, setMode] = useState<'guide' | 'quiz'>('guide');
@@ -185,55 +187,36 @@ export function TrapsSubTab() {
   return (
     <div className="flex flex-col gap-2.5">
       {/* Controls */}
-      <div className="rounded-2xl bg-[#161b22] border border-[#2c3545] p-3 flex flex-col gap-2.5">
-        <div className="flex items-center justify-between gap-2">
-          <div className="flex bg-[#0e1116] rounded-xl p-0.5 border border-[#2c3545]">
-            <button
-              type="button"
-              onClick={() => setUserColor('w')}
-              className={`px-3 py-1 rounded-lg text-xs font-bold ${
-                userColor === 'w' ? 'bg-slate-100 text-slate-950' : 'text-slate-400'
-              }`}
-            >
-              Bianco
-            </button>
-            <button
-              type="button"
-              onClick={() => setUserColor('b')}
-              className={`px-3 py-1 rounded-lg text-xs font-bold ${
-                userColor === 'b' ? 'bg-slate-700 text-white' : 'text-slate-400'
-              }`}
-            >
-              Nero
-            </button>
-          </div>
-
-          <div className="flex bg-[#0e1116] rounded-xl p-0.5 border border-[#2c3545]">
-            <button
-              type="button"
-              onClick={() => setMode('guide')}
-              className={`px-2.5 py-1 rounded-lg text-xs font-semibold ${
-                mode === 'guide' ? 'bg-emerald-500 text-slate-950' : 'text-slate-400'
-              }`}
-            >
-              Guida
-            </button>
-            <button
-              type="button"
-              onClick={() => setMode('quiz')}
-              className={`px-2.5 py-1 rounded-lg text-xs font-semibold ${
-                mode === 'quiz' ? 'bg-amber-500 text-slate-950' : 'text-slate-400'
-              }`}
-            >
-              Quiz
-            </button>
-          </div>
+      <div className="rounded-2xl bg-[#1A211E] border border-[#3C4A42]/80 p-3 flex flex-col gap-2.5">
+        <div className="grid grid-cols-2 gap-2">
+          <SegmentedPillControl
+            layoutId="traps-color-pill"
+            size="sm"
+            value={userColor}
+            onChange={setUserColor}
+            options={[
+              { key: 'w', label: 'Bianco' },
+              { key: 'b', label: 'Nero' },
+            ]}
+          />
+          <SegmentedPillControl
+            layoutId="traps-mode-pill"
+            size="sm"
+            value={mode}
+            onChange={setMode}
+            activeClassName={mode === 'guide' ? 'bg-[#5AF0B3]' : 'bg-[#FBBF24]'}
+            activeTextClassName={mode === 'guide' ? 'text-[#003825]' : 'text-[#2A1D00]'}
+            options={[
+              { key: 'guide', label: 'Guida' },
+              { key: 'quiz', label: 'Quiz' },
+            ]}
+          />
         </div>
 
         <select
           value={activeTrap.id}
           onChange={(e) => setSelectedTrapId(e.target.value)}
-          className="w-full bg-[#0e1116] border border-[#2c3545] rounded-xl px-3 py-2 text-xs font-semibold text-white"
+          className="w-full bg-[#09100D] border border-[#3C4A42] rounded-xl px-3 py-2 text-xs font-semibold text-[#DDE4DF]"
         >
           {trapsForColor.map((t) => (
             <option key={t.id} value={t.id}>
@@ -242,9 +225,9 @@ export function TrapsSubTab() {
           ))}
         </select>
 
-        <div className="flex items-center justify-between text-[11px] text-slate-400">
+        <div className="flex items-center justify-between text-[11px] text-[#85948B]">
           <span>{activeTrap.openingName}</span>
-          <span className="tabular-nums font-semibold text-emerald-400">
+          <span className="font-mono-chess font-semibold text-[#5AF0B3]">
             Mossa {stepIdx}/{activeTrap.moves.length}
           </span>
         </div>
@@ -259,35 +242,36 @@ export function TrapsSubTab() {
         shapes={shapes}
         highlightedSquares={highlightedSquares}
         boardVersion={boardVersion}
+        boardTheme={boardTheme}
         onUserMove={handleUserMove}
       />
 
       {/* Trap feedback card */}
-      <div className="rounded-2xl bg-[#161b22] border border-[#2c3545] p-3 flex flex-col gap-2">
+      <div className="rounded-2xl bg-[#1A211E] border border-[#3C4A42]/80 p-3 flex flex-col gap-2">
         <div className="flex items-center justify-between gap-2">
-          <div className="flex items-center gap-1.5 text-xs font-bold text-amber-300">
+          <div className="flex items-center gap-1.5 font-display text-xs font-bold text-[#FBBF24]">
             <Skull className="w-4 h-4" />
             {activeTrap.name}
           </div>
           <button
             type="button"
             onClick={() => setShowDefense((v) => !v)}
-            className="text-[11px] font-semibold text-cyan-300 flex items-center gap-1"
+            className="text-[11px] font-semibold text-[#2DD4BF] flex items-center gap-1 active:opacity-75"
           >
             <ShieldAlert className="w-3.5 h-3.5" />
             {showDefense ? 'Nascondi difesa' : 'Come difendersi'}
           </button>
         </div>
 
-        <p className="text-xs text-slate-200 leading-relaxed">
+        <p className="text-xs text-[#DDE4DF] leading-relaxed">
           {mode === 'guide' && expectedNext
             ? `Gioca ${expectedNext.san}: ${expectedNext.tip}`
             : feedback}
         </p>
 
         {showDefense && (
-          <div className="rounded-xl bg-cyan-950/35 border border-cyan-500/35 p-2.5 text-xs text-cyan-100 leading-relaxed">
-            <span className="font-bold text-cyan-300">Se la subisci: </span>
+          <div className="rounded-xl bg-[#1C503A]/30 border border-[#2DD4BF]/40 p-2.5 text-xs text-[#C6FDDF] leading-relaxed">
+            <span className="font-bold text-[#2DD4BF]">Se la subisci: </span>
             {activeTrap.howToDefend}
           </div>
         )}
@@ -299,7 +283,7 @@ export function TrapsSubTab() {
           type="button"
           onClick={handleUndo}
           disabled={stepIdx === 0}
-          className="h-11 rounded-xl bg-[#161b22] border border-[#2c3545] text-xs font-semibold flex items-center justify-center gap-1.5 active:scale-95 disabled:opacity-40"
+          className="h-11 rounded-xl bg-[#1A211E] border border-[#3C4A42] text-xs font-semibold flex items-center justify-center gap-1.5 active:scale-95 disabled:opacity-40 transition"
         >
           <Undo2 className="w-4 h-4" />
           Indietro
@@ -307,7 +291,7 @@ export function TrapsSubTab() {
         <button
           type="button"
           onClick={resetTrap}
-          className="h-11 rounded-xl bg-emerald-500 text-slate-950 text-xs font-bold flex items-center justify-center gap-1.5 active:scale-95"
+          className="h-11 rounded-xl bg-[#5AF0B3] text-[#003825] text-xs font-bold flex items-center justify-center gap-1.5 active:scale-95 transition"
         >
           <RotateCcw className="w-4 h-4" />
           Ricomincia

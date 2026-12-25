@@ -10,6 +10,7 @@ import type {
   StoredGame,
 } from '../types/chess';
 import { EloOverviewCard } from './EloOverviewCard';
+import { SegmentedPillControl } from './MotionUI';
 
 interface StatsTabProps {
   games: StoredGame[];
@@ -139,7 +140,7 @@ export function StatsTab({
   );
 
   return (
-    <div className="px-3 pt-3 pb-24 flex flex-col gap-3 max-w-[540px] mx-auto w-full">
+    <div className="px-4 pt-3 pb-28 flex flex-col gap-3 max-w-[540px] mx-auto w-full">
       <EloOverviewCard profile={profile} ratingHistory={ratingHistory} games={games} />
 
       {/* Filters */}
@@ -158,10 +159,10 @@ export function StatsTab({
               key={k}
               type="button"
               onClick={() => setSpeedFilter(k)}
-              className={`shrink-0 px-3 py-1.5 rounded-full text-xs font-semibold border ${
+              className={`shrink-0 px-3 py-1.5 rounded-full text-xs font-semibold border transition active:scale-95 ${
                 speedFilter === k
-                  ? 'bg-emerald-500 text-slate-950 border-emerald-400'
-                  : 'bg-[#161b22] text-slate-300 border-[#2c3545]'
+                  ? 'bg-[#5AF0B3] text-[#003825] border-[#5AF0B3] font-bold'
+                  : 'bg-[#161D1A] text-[#BBCAC0] border-[#3C4A42]/80'
               }`}
             >
               {label}
@@ -169,36 +170,25 @@ export function StatsTab({
           ))}
         </div>
 
-        <div className="grid grid-cols-3 gap-1.5">
-          {(
-            [
-              ['all', 'Tutti i colori'],
-              ['w', 'Con il Bianco'],
-              ['b', 'Con il Nero'],
-            ] as const
-          ).map(([k, label]) => (
-            <button
-              key={k}
-              type="button"
-              onClick={() => setColorFilter(k)}
-              className={`py-1.5 rounded-xl text-xs font-semibold border ${
-                colorFilter === k
-                  ? 'bg-[#1f2631] border-emerald-500 text-emerald-300'
-                  : 'bg-[#161b22] border-[#2c3545] text-slate-400'
-              }`}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
+        <SegmentedPillControl
+          layoutId="stats-color-filter"
+          size="sm"
+          value={colorFilter}
+          onChange={setColorFilter}
+          options={[
+            { key: 'all', label: 'Tutti i colori' },
+            { key: 'w', label: 'Con il Bianco' },
+            { key: 'b', label: 'Con il Nero' },
+          ]}
+        />
       </div>
 
       {/* Coach Insights Card */}
       {stats.total > 0 && (
-        <div className="rounded-2xl bg-emerald-950/30 border border-emerald-500/30 p-3 flex gap-2.5">
-          <Lightbulb className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
-          <div className="text-xs text-slate-200 leading-relaxed">
-            <span className="font-bold text-emerald-300">Consiglio del Coach: </span>
+        <div className="rounded-2xl bg-[#1C503A]/30 border border-[#5AF0B3]/35 p-3 flex gap-2.5">
+          <Lightbulb className="w-4 h-4 text-[#5AF0B3] shrink-0 mt-0.5" />
+          <div className="text-xs text-[#DDE4DF] leading-relaxed">
+            <span className="font-bold text-[#5AF0B3]">Consiglio del Coach: </span>
             {stats.blundersPerGame !== null && stats.blundersPerGame >= 1.5
               ? `Fai in media ${stats.blundersPerGame} blunder a partita: prima di muovere controlla sempre i pezzi indifesi e gli scacchi avversari.`
               : stats.bestOpening
@@ -211,12 +201,12 @@ export function StatsTab({
       )}
 
       {/* Coverage Banner */}
-      <div className="rounded-2xl bg-[#161b22] border border-[#2c3545] p-3 flex items-center justify-between gap-2">
+      <div className="rounded-2xl bg-[#1A211E] border border-[#3C4A42]/80 p-3 flex items-center justify-between gap-2">
         <div>
-          <div className="text-xs font-bold text-slate-200">
+          <div className="text-xs font-bold text-[#DDE4DF]">
             {stats.anyReviewCount} su {stats.total} partite con dati di precisione
           </div>
-          <div className="text-[11px] text-slate-400">
+          <div className="text-[11px] text-[#85948B]">
             ({stats.fullAnalyzedCount} analizzate a fondo dal Coach locale)
           </div>
         </div>
@@ -224,7 +214,7 @@ export function StatsTab({
           <button
             type="button"
             onClick={() => onAnalyzeMissing(missingGames.slice(0, 15))}
-            className="shrink-0 px-3 py-1.5 rounded-xl bg-emerald-500 text-slate-950 font-bold text-xs flex items-center gap-1 active:scale-95"
+            className="shrink-0 px-3 py-1.5 rounded-xl bg-[#5AF0B3] text-[#003825] font-bold text-xs flex items-center gap-1 active:scale-95 transition"
           >
             <PlayCircle className="w-3.5 h-3.5" />
             Analizza {Math.min(15, missingGames.length)}
@@ -234,49 +224,49 @@ export function StatsTab({
 
       {/* KPI Grid */}
       <div className="grid grid-cols-2 gap-2.5">
-        <div className="rounded-2xl bg-[#161b22] border border-[#2c3545] p-3">
-          <div className="text-[11px] text-slate-400">Precisione media</div>
-          <div className="text-2xl font-extrabold text-emerald-400 mt-0.5 tabular-nums">
+        <div className="rounded-2xl bg-[#1A211E] border border-[#3C4A42]/80 p-3.5">
+          <div className="text-[11px] text-[#BBCAC0]">Precisione media</div>
+          <div className="font-mono-chess text-2xl font-extrabold text-[#5AF0B3] mt-0.5">
             {stats.avgAccuracy !== null ? `${stats.avgAccuracy}%` : '--'}
           </div>
-          <div className="text-[11px] text-slate-400 mt-0.5">
+          <div className="text-[11px] text-[#85948B] mt-0.5">
             Su {stats.anyReviewCount} partite
           </div>
         </div>
 
-        <div className="rounded-2xl bg-[#161b22] border border-[#2c3545] p-3">
-          <div className="text-[11px] text-slate-400">Blunder / partita</div>
-          <div className="text-2xl font-extrabold text-red-400 mt-0.5 tabular-nums">
+        <div className="rounded-2xl bg-[#1A211E] border border-[#3C4A42]/80 p-3.5">
+          <div className="text-[11px] text-[#BBCAC0]">Blunder / partita</div>
+          <div className="font-mono-chess text-2xl font-extrabold text-[#FB7185] mt-0.5">
             {stats.blundersPerGame !== null ? stats.blundersPerGame : '--'}
           </div>
-          <div className="text-[11px] text-cyan-300 mt-0.5">
+          <div className="font-mono-chess text-[11px] text-[#2DD4BF] mt-0.5">
             Mosse Geniali (!!): {stats.totalCounts.brilliant}
           </div>
         </div>
       </div>
 
       {/* Win / Draw / Loss Bar */}
-      <div className="rounded-2xl bg-[#161b22] border border-[#2c3545] p-3">
+      <div className="rounded-2xl bg-[#1A211E] border border-[#3C4A42]/80 p-3.5">
         <div className="flex items-center justify-between text-xs font-semibold mb-2">
-          <span>Bilancio ({stats.total} partite)</span>
-          <span className="tabular-nums text-slate-300">
-            <span className="text-emerald-400">{stats.wins}V</span> /{' '}
-            <span className="text-slate-400">{stats.draws}P</span> /{' '}
-            <span className="text-red-400">{stats.losses}S</span>
+          <span className="text-[#DDE4DF]">Bilancio ({stats.total} partite)</span>
+          <span className="font-mono-chess text-[#BBCAC0]">
+            <span className="text-[#5AF0B3]">{stats.wins}V</span> /{' '}
+            <span className="text-[#85948B]">{stats.draws}P</span> /{' '}
+            <span className="text-[#FB7185]">{stats.losses}S</span>
           </span>
         </div>
         {stats.total > 0 && (
-          <div className="h-3 rounded-full overflow-hidden flex bg-[#0e1116]">
+          <div className="h-3 rounded-full overflow-hidden flex bg-[#09100D]">
             <div
-              className="bg-emerald-500 h-full"
+              className="bg-[#34D399] h-full transition-all duration-300"
               style={{ width: `${(stats.wins / stats.total) * 100}%` }}
             />
             <div
-              className="bg-slate-500 h-full"
+              className="bg-[#85948B] h-full transition-all duration-300"
               style={{ width: `${(stats.draws / stats.total) * 100}%` }}
             />
             <div
-              className="bg-red-500 h-full"
+              className="bg-[#FB7185] h-full transition-all duration-300"
               style={{ width: `${(stats.losses / stats.total) * 100}%` }}
             />
           </div>
@@ -285,16 +275,16 @@ export function StatsTab({
 
       {/* Accuracy Trend Chart */}
       {stats.trend.length >= 2 && (
-        <div className="rounded-2xl bg-[#161b22] border border-[#2c3545] p-3">
-          <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-200 mb-2">
-            <TrendingUp className="w-4 h-4 text-emerald-400" />
+        <div className="rounded-2xl bg-[#1A211E] border border-[#3C4A42]/80 p-3.5">
+          <div className="flex items-center gap-1.5 font-display text-xs font-bold text-[#DDE4DF] mb-2">
+            <TrendingUp className="w-4 h-4 text-[#5AF0B3]" />
             Andamento precisione (ultime {stats.trend.length} analizzate)
           </div>
-          <svg viewBox="0 0 320 80" className="w-full h-20 rounded-xl bg-[#0e1116] border border-[#2c3545]">
-            <line x1={0} y1={40} x2={320} y2={40} stroke="#2c3545" strokeDasharray="3 3" />
+          <svg viewBox="0 0 320 80" className="w-full h-20 rounded-xl bg-[#09100D] border border-[#3C4A42]/70">
+            <line x1={0} y1={40} x2={320} y2={40} stroke="#242C28" strokeDasharray="3 3" />
             <path
               fill="none"
-              stroke="#10b981"
+              stroke="#5AF0B3"
               strokeWidth="2.5"
               d={stats.trend
                 .map((pt, idx) => {
@@ -309,9 +299,9 @@ export function StatsTab({
       )}
 
       {/* Classification Totals */}
-      <div className="rounded-2xl bg-[#161b22] border border-[#2c3545] p-3">
-        <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-200 mb-2">
-          <Award className="w-4 h-4 text-cyan-400" />
+      <div className="rounded-2xl bg-[#1A211E] border border-[#3C4A42]/80 p-3.5">
+        <div className="flex items-center gap-1.5 font-display text-xs font-bold text-[#DDE4DF] mb-2.5">
+          <Award className="w-4 h-4 text-[#2DD4BF]" />
           Riepilogo qualità delle tue mosse
         </div>
         <div className="grid grid-cols-2 gap-2">
@@ -320,18 +310,20 @@ export function StatsTab({
             return (
               <div
                 key={cls}
-                className="flex items-center justify-between px-2.5 py-1.5 rounded-xl bg-[#0e1116] border border-[#2c3545]/70 text-xs"
+                className="flex items-center justify-between px-2.5 py-1.5 rounded-xl bg-[#09100D] border border-[#3C4A42]/60 text-xs"
               >
                 <div className="flex items-center gap-2 min-w-0">
                   <span
-                    className="inline-flex items-center justify-center w-5 h-5 rounded-full text-[10px] font-extrabold text-[#0e1116] shrink-0"
+                    className="inline-flex items-center justify-center w-5 h-5 rounded-full text-[10px] font-extrabold text-[#09100D] shrink-0"
                     style={{ backgroundColor: meta.colorHex }}
                   >
                     {meta.shortSymbol}
                   </span>
-                  <span className="truncate text-slate-300">{meta.label}</span>
+                  <span className="truncate text-[#BBCAC0]">{meta.label}</span>
                 </div>
-                <span className="font-bold tabular-nums text-white">{stats.totalCounts[cls]}</span>
+                <span className="font-mono-chess font-bold text-[#DDE4DF]">
+                  {stats.totalCounts[cls]}
+                </span>
               </div>
             );
           })}
@@ -340,8 +332,10 @@ export function StatsTab({
 
       {/* Top Openings */}
       {stats.topOpenings.length > 0 && (
-        <div className="rounded-2xl bg-[#161b22] border border-[#2c3545] p-3">
-          <div className="text-xs font-semibold text-slate-200 mb-2">Aperture più giocate</div>
+        <div className="rounded-2xl bg-[#1A211E] border border-[#3C4A42]/80 p-3.5">
+          <div className="font-display text-xs font-bold text-[#DDE4DF] mb-2">
+            Aperture più giocate
+          </div>
           <div className="flex flex-col gap-2">
             {stats.topOpenings.map((op) => {
               const wr = Math.round((op.wins / op.total) * 100);
@@ -349,15 +343,15 @@ export function StatsTab({
               return (
                 <div
                   key={op.name}
-                  className="flex items-center justify-between gap-2 text-xs py-1.5 border-b border-[#2c3545]/50 last:border-0"
+                  className="flex items-center justify-between gap-2 text-xs py-1.5 border-b border-[#3C4A42]/40 last:border-0"
                 >
                   <div className="min-w-0">
-                    <div className="font-semibold text-slate-200 truncate">{op.name}</div>
-                    <div className="text-[11px] text-slate-400">{op.total} partite</div>
+                    <div className="font-semibold text-[#DDE4DF] truncate">{op.name}</div>
+                    <div className="text-[11px] text-[#85948B]">{op.total} partite</div>
                   </div>
-                  <div className="text-right shrink-0 tabular-nums">
-                    <div className="font-bold text-emerald-400">{wr}% vittorie</div>
-                    {acc && <div className="text-[11px] text-slate-400">Prec. {acc}%</div>}
+                  <div className="font-mono-chess text-right shrink-0">
+                    <div className="font-bold text-[#5AF0B3]">{wr}% vittorie</div>
+                    {acc && <div className="text-[11px] text-[#85948B]">Prec. {acc}%</div>}
                   </div>
                 </div>
               );

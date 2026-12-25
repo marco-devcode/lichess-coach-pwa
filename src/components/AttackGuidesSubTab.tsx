@@ -14,16 +14,18 @@ import {
 } from 'lucide-react';
 import { ATTACK_GUIDES, type AttackGuide } from '../data/attackGuides';
 import { playBrilliantSound, playErrorSound, playMoveSound } from '../services/sound';
+import type { BoardTheme } from '../types/chess';
 import { ChessBoardView } from './ChessBoardView';
+import { AnimatedListCard, SegmentedPillControl } from './MotionUI';
 
-export function AttackGuidesSubTab() {
+export function AttackGuidesSubTab({ boardTheme = 'emerald' }: { boardTheme?: BoardTheme }) {
   const [selectedGuide, setSelectedGuide] = useState<AttackGuide | null>(null);
 
   if (!selectedGuide) {
     return (
       <div className="flex flex-col gap-2.5">
-        <div className="rounded-2xl bg-emerald-950/30 border border-emerald-500/30 p-3 text-xs text-slate-200 leading-relaxed">
-          <div className="flex items-center gap-1.5 font-bold text-emerald-300 mb-1">
+        <div className="rounded-2xl bg-[#1C503A]/30 border border-[#5AF0B3]/35 p-3 text-xs text-[#DDE4DF] leading-relaxed">
+          <div className="flex items-center gap-1.5 font-display font-bold text-[#5AF0B3] mb-1">
             <Flame className="w-4 h-4" />
             Come si costruisce un attacco vincente
           </div>
@@ -32,36 +34,50 @@ export function AttackGuidesSubTab() {
           direttamente sulla scacchiera.
         </div>
 
-        {ATTACK_GUIDES.map((guide) => (
-          <button
+        {ATTACK_GUIDES.map((guide, idx) => (
+          <AnimatedListCard
             key={guide.id}
-            type="button"
+            index={idx}
             onClick={() => setSelectedGuide(guide)}
-            className="w-full text-left rounded-2xl bg-[#161b22] border border-[#2c3545] p-3.5 flex items-center justify-between gap-3 active:scale-[0.99] transition"
+            className="w-full text-left rounded-2xl bg-[#1A211E] border border-[#3C4A42]/80 p-3.5 flex items-center justify-between gap-3 cursor-pointer"
           >
             <div className="min-w-0">
               <div className="flex items-center gap-2 mb-1">
-                <span className="px-2 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-500/40 text-emerald-300 text-[10px] font-bold">
+                <span className="px-2 py-0.5 rounded-full bg-[#1C503A] border border-[#5AF0B3]/40 text-[#5AF0B3] text-[10px] font-bold">
                   {guide.badge}
                 </span>
-                <span className="text-[10px] text-slate-400">
+                <span className="font-mono-chess text-[10px] text-[#85948B]">
                   {guide.steps.length} mosse interattive
                 </span>
               </div>
-              <div className="text-sm font-bold text-white">{guide.title}</div>
-              <div className="text-xs text-slate-400 mt-0.5 leading-snug">{guide.subtitle}</div>
+              <div className="font-display text-sm font-bold text-[#DDE4DF]">{guide.title}</div>
+              <div className="text-xs text-[#BBCAC0] mt-0.5 leading-snug">{guide.subtitle}</div>
             </div>
-            <ChevronRight className="w-5 h-5 text-slate-500 shrink-0" />
-          </button>
+            <ChevronRight className="w-5 h-5 text-[#85948B] shrink-0" />
+          </AnimatedListCard>
         ))}
       </div>
     );
   }
 
-  return <AttackLessonViewer guide={selectedGuide} onBack={() => setSelectedGuide(null)} />;
+  return (
+    <AttackLessonViewer
+      guide={selectedGuide}
+      boardTheme={boardTheme}
+      onBack={() => setSelectedGuide(null)}
+    />
+  );
 }
 
-function AttackLessonViewer({ guide, onBack }: { guide: AttackGuide; onBack: () => void }) {
+function AttackLessonViewer({
+  guide,
+  boardTheme,
+  onBack,
+}: {
+  guide: AttackGuide;
+  boardTheme: BoardTheme;
+  onBack: () => void;
+}) {
   const [stepIndex, setStepIndex] = useState<number>(0); // 0 = startFen, 1..N = steps[0..N-1]
   const [drillMode, setDrillMode] = useState<boolean>(false);
   const [showHint, setShowHint] = useState<boolean>(false);
@@ -182,46 +198,41 @@ function AttackLessonViewer({ guide, onBack }: { guide: AttackGuide; onBack: () 
         <button
           type="button"
           onClick={onBack}
-          className="flex items-center gap-1 text-xs font-semibold text-slate-300 py-1"
+          className="flex items-center gap-1 text-xs font-semibold text-[#BBCAC0] py-1.5 px-2 rounded-lg bg-[#161D1A] border border-[#3C4A42]/60 active:scale-95 transition"
         >
-          <ArrowLeft className="w-4 h-4" />
-          Tutte le lezioni
+          <ArrowLeft className="w-3.5 h-3.5" />
+          Lezioni
         </button>
 
-        <div className="flex bg-[#161b22] rounded-xl p-0.5 border border-[#2c3545]">
-          <button
-            type="button"
-            onClick={() => {
-              setDrillMode(false);
-              setShowHint(false);
+        <div className="w-44">
+          <SegmentedPillControl
+            layoutId="attack-drill-pill"
+            size="sm"
+            value={drillMode ? 'drill' : 'watch'}
+            onChange={(v) => {
+              if (v === 'watch') {
+                setDrillMode(false);
+                setShowHint(false);
+              } else {
+                setDrillMode(true);
+                resetLesson(true);
+              }
             }}
-            className={`px-2.5 py-1 rounded-lg text-xs font-semibold ${
-              !drillMode ? 'bg-emerald-500 text-slate-950' : 'text-slate-400'
-            }`}
-          >
-            Guarda
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setDrillMode(true);
-              resetLesson(true);
-            }}
-            className={`px-2.5 py-1 rounded-lg text-xs font-semibold flex items-center gap-1 ${
-              drillMode ? 'bg-amber-500 text-slate-950' : 'text-slate-400'
-            }`}
-          >
-            <Swords className="w-3 h-3" />
-            Prova tu!
-          </button>
+            activeClassName={drillMode ? 'bg-[#FBBF24]' : 'bg-[#5AF0B3]'}
+            activeTextClassName={drillMode ? 'text-[#2A1D00]' : 'text-[#003825]'}
+            options={[
+              { key: 'watch', label: 'Guarda' },
+              { key: 'drill', label: 'Prova tu!', icon: <Swords className="w-3 h-3" /> },
+            ]}
+          />
         </div>
       </div>
 
-      <div className="rounded-2xl bg-[#161b22] border border-[#2c3545] p-3">
-        <div className="text-sm font-bold text-white">{guide.title}</div>
+      <div className="rounded-2xl bg-[#1A211E] border border-[#3C4A42]/80 p-3">
+        <div className="font-display text-sm font-bold text-[#DDE4DF]">{guide.title}</div>
         <ul className="mt-2 space-y-1">
           {guide.principles.map((p) => (
-            <li key={p} className="text-[11px] text-slate-300 leading-snug">
+            <li key={p} className="text-[11px] text-[#BBCAC0] leading-snug">
               {p}
             </li>
           ))}
@@ -237,25 +248,26 @@ function AttackLessonViewer({ guide, onBack }: { guide: AttackGuide; onBack: () 
         shapes={shapes}
         highlightedSquares={highlightedSquares}
         boardVersion={boardVersion}
+        boardTheme={boardTheme}
         onUserMove={handleDrillMove}
       />
 
       {/* Commentary Card */}
-      <div className="rounded-2xl bg-[#161b22] border border-[#2c3545] p-3">
-        <div className="flex items-center justify-between text-xs font-bold text-emerald-400 mb-1">
-          <span>
+      <div className="rounded-2xl bg-[#1A211E] border border-[#3C4A42]/80 p-3">
+        <div className="flex items-center justify-between text-xs font-bold text-[#5AF0B3] mb-1">
+          <span className="font-mono-chess">
             {currentStep ? `Mossa: ${currentStep.san}` : 'Posizione iniziale'}
           </span>
-          <span className="tabular-nums text-slate-400">
+          <span className="font-mono-chess text-[#85948B]">
             {stepIndex}/{guide.steps.length}
           </span>
         </div>
-        <p className="text-xs text-slate-200 leading-relaxed">
+        <p className="text-xs text-[#DDE4DF] leading-relaxed">
           {drillMode
-            ? drillFeedback || 'Trova la mossa d\'attacco giusta!'
+            ? drillFeedback || "Trova la mossa d'attacco giusta!"
             : currentStep
               ? currentStep.tip
-              : 'Usa Avanti per vedere passo dopo passo come si costruisce l\'attacco.'}
+              : "Usa Avanti per vedere passo dopo passo come si costruisce l'attacco."}
         </p>
       </div>
 
@@ -268,7 +280,7 @@ function AttackLessonViewer({ guide, onBack }: { guide: AttackGuide; onBack: () 
               setStepIndex((s) => Math.max(0, s - 1));
             }}
             disabled={stepIndex === 0}
-            className="h-11 rounded-xl bg-[#161b22] border border-[#2c3545] text-xs font-semibold flex items-center justify-center gap-1 active:scale-95 disabled:opacity-40"
+            className="h-11 rounded-xl bg-[#1A211E] border border-[#3C4A42] text-xs font-semibold flex items-center justify-center gap-1 active:scale-95 disabled:opacity-40 transition"
           >
             <ChevronLeft className="w-4 h-4" />
             Indietro
@@ -280,7 +292,7 @@ function AttackLessonViewer({ guide, onBack }: { guide: AttackGuide; onBack: () 
               setStepIndex((s) => Math.min(guide.steps.length, s + 1));
             }}
             disabled={stepIndex >= guide.steps.length}
-            className="h-11 rounded-xl bg-emerald-500 text-slate-950 text-xs font-bold flex items-center justify-center gap-1 active:scale-95 disabled:opacity-40"
+            className="h-11 rounded-xl bg-[#5AF0B3] text-[#003825] text-xs font-bold flex items-center justify-center gap-1 active:scale-95 disabled:opacity-40 transition"
           >
             Avanti
             <ChevronRight className="w-4 h-4" />
@@ -288,7 +300,7 @@ function AttackLessonViewer({ guide, onBack }: { guide: AttackGuide; onBack: () 
           <button
             type="button"
             onClick={() => resetLesson(false)}
-            className="h-11 rounded-xl bg-[#161b22] border border-[#2c3545] text-xs font-semibold flex items-center justify-center gap-1 active:scale-95"
+            className="h-11 rounded-xl bg-[#1A211E] border border-[#3C4A42] text-xs font-semibold flex items-center justify-center gap-1 active:scale-95 transition"
           >
             <RotateCcw className="w-4 h-4" />
             Inizio
@@ -300,7 +312,7 @@ function AttackLessonViewer({ guide, onBack }: { guide: AttackGuide; onBack: () 
             type="button"
             onClick={() => setShowHint(true)}
             disabled={stepIndex >= guide.steps.length}
-            className="h-11 rounded-xl bg-amber-500/20 border border-amber-400/40 text-amber-200 text-xs font-bold flex items-center justify-center gap-1.5 active:scale-95 disabled:opacity-40"
+            className="h-11 rounded-xl bg-[#FBBF24]/20 border border-[#FBBF24]/40 text-[#FBBF24] text-xs font-bold flex items-center justify-center gap-1.5 active:scale-95 disabled:opacity-40 transition"
           >
             <Lightbulb className="w-4 h-4" />
             Indizio
@@ -308,7 +320,7 @@ function AttackLessonViewer({ guide, onBack }: { guide: AttackGuide; onBack: () 
           <button
             type="button"
             onClick={() => resetLesson(true)}
-            className="h-11 rounded-xl bg-[#161b22] border border-[#2c3545] text-xs font-semibold flex items-center justify-center gap-1.5 active:scale-95"
+            className="h-11 rounded-xl bg-[#1A211E] border border-[#3C4A42] text-xs font-semibold flex items-center justify-center gap-1.5 active:scale-95 transition"
           >
             <RotateCcw className="w-4 h-4" />
             Riprova
@@ -317,14 +329,14 @@ function AttackLessonViewer({ guide, onBack }: { guide: AttackGuide; onBack: () 
       )}
 
       {/* Mental Checklist */}
-      <div className="rounded-2xl bg-[#161b22] border border-[#2c3545] p-3">
-        <div className="flex items-center gap-1.5 text-xs font-bold text-cyan-300 mb-1.5">
+      <div className="rounded-2xl bg-[#161D1A] border border-[#3C4A42]/80 p-3">
+        <div className="flex items-center gap-1.5 font-display text-xs font-bold text-[#2DD4BF] mb-1.5">
           <CheckSquare className="w-4 h-4" />
           Checklist da ricordare in partita
         </div>
         <ul className="space-y-1">
           {guide.checklist.map((c) => (
-            <li key={c} className="text-[11px] text-slate-300">
+            <li key={c} className="text-[11px] text-[#BBCAC0]">
               • {c}
             </li>
           ))}

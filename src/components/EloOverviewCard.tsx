@@ -1,7 +1,9 @@
 import { useMemo, useState } from 'react';
+import { motion } from 'framer-motion';
 import { TrendingDown, TrendingUp } from 'lucide-react';
 import { computePeriodSummary, type EloPeriod } from '../analysis/eloStats';
 import type { LichessUserProfile, RatingHistorySeries, Speed, StoredGame } from '../types/chess';
+import { SegmentedPillControl } from './MotionUI';
 
 interface EloOverviewCardProps {
   profile: LichessUserProfile | null;
@@ -67,24 +69,24 @@ export function EloOverviewCard({ profile, ratingHistory, games }: EloOverviewCa
     delta === null ? '--' : delta > 0 ? `+${delta}` : delta < 0 ? `${delta}` : '0';
   const deltaColor =
     delta === null
-      ? 'text-slate-400'
+      ? 'text-[#85948B]'
       : delta > 0
-        ? 'text-emerald-400'
+        ? 'text-[#5AF0B3]'
         : delta < 0
-          ? 'text-red-400'
-          : 'text-slate-300';
+          ? 'text-[#FB7185]'
+          : 'text-[#BBCAC0]';
 
   return (
-    <div className="rounded-2xl bg-[#161b22] border border-[#2c3545] p-3.5 flex flex-col gap-3">
+    <div className="rounded-2xl bg-gradient-to-br from-[#1A211E] to-[#161D1A] border border-[#3C4A42]/80 p-3.5 flex flex-col gap-3 shadow-sm">
       {/* Header + Current ELO */}
       <div className="flex items-center justify-between gap-2">
         <div>
-          <div className="text-[11px] text-slate-400 font-medium">Il tuo ELO attuale</div>
+          <div className="text-[11px] text-[#BBCAC0] font-medium">Il tuo ELO attuale</div>
           <div className="flex items-baseline gap-2">
-            <span className="text-2xl font-extrabold text-white tabular-nums">
+            <span className="font-mono-chess text-3xl font-extrabold text-[#DDE4DF]">
               {currentElo ?? '--'}
             </span>
-            <span className="text-xs font-semibold text-emerald-400 uppercase">
+            <span className="text-xs font-bold text-[#5AF0B3] uppercase tracking-wide">
               {selectedSpeed}
             </span>
           </div>
@@ -92,7 +94,7 @@ export function EloOverviewCard({ profile, ratingHistory, games }: EloOverviewCa
 
         {delta !== null && (
           <div
-            className={`px-2.5 py-1 rounded-xl bg-[#0e1116] border border-[#2c3545] flex items-center gap-1 text-xs font-bold tabular-nums ${deltaColor}`}
+            className={`font-mono-chess px-2.5 py-1 rounded-xl bg-[#09100D] border border-[#3C4A42]/80 flex items-center gap-1 text-xs font-bold ${deltaColor}`}
           >
             {delta >= 0 ? (
               <TrendingUp className="w-3.5 h-3.5" />
@@ -114,14 +116,14 @@ export function EloOverviewCard({ profile, ratingHistory, games }: EloOverviewCa
               key={key}
               type="button"
               onClick={() => setSelectedSpeed(key)}
-              className={`py-1.5 px-1 rounded-xl border text-center transition ${
+              className={`py-1.5 px-1 rounded-xl border text-center transition active:scale-95 ${
                 active
-                  ? 'bg-emerald-500/20 border-emerald-400 text-emerald-200'
-                  : 'bg-[#0e1116] border-[#2c3545] text-slate-400'
+                  ? 'bg-[#1C503A]/70 border-[#5AF0B3] text-[#C6FDDF]'
+                  : 'bg-[#09100D] border-[#3C4A42]/70 text-[#85948B]'
               }`}
             >
               <div className="text-[10px] font-semibold uppercase">{label}</div>
-              <div className="text-xs font-extrabold tabular-nums text-white mt-0.5">
+              <div className="font-mono-chess text-xs font-extrabold text-[#DDE4DF] mt-0.5">
                 {r ?? '--'}
               </div>
             </button>
@@ -129,50 +131,43 @@ export function EloOverviewCard({ profile, ratingHistory, games }: EloOverviewCa
         })}
       </div>
 
-      {/* Period segmented selector (Oggi / 7g / 30g / Tutto) */}
-      <div className="grid grid-cols-4 gap-1 bg-[#0e1116] p-1 rounded-xl border border-[#2c3545]">
-        {PERIODS.map((p) => (
-          <button
-            key={p.key}
-            type="button"
-            onClick={() => setPeriod(p.key)}
-            className={`py-1 rounded-lg text-[11px] font-semibold transition ${
-              period === p.key ? 'bg-emerald-500 text-slate-950 font-bold' : 'text-slate-400'
-            }`}
-          >
-            {p.label}
-          </button>
-        ))}
-      </div>
+      {/* Period segmented selector with sliding pill */}
+      <SegmentedPillControl
+        layoutId="elo-period-pill"
+        size="sm"
+        value={period}
+        onChange={setPeriod}
+        options={PERIODS}
+      />
 
       {/* Period KPIs */}
       <div className="grid grid-cols-3 gap-2">
-        <div className="rounded-xl bg-[#0e1116] border border-[#2c3545]/80 p-2 text-center">
-          <div className="text-[10px] text-slate-400">Partite</div>
-          <div className="text-sm font-extrabold text-white tabular-nums mt-0.5">
+        <div className="rounded-xl bg-[#09100D] border border-[#3C4A42]/70 p-2 text-center">
+          <div className="text-[10px] text-[#85948B]">Partite</div>
+          <div className="font-mono-chess text-sm font-extrabold text-[#DDE4DF] mt-0.5">
             {summary.gamesCount}
           </div>
-          <div className="text-[10px] text-slate-400 tabular-nums">
-            <span className="text-emerald-400">{summary.wins}V</span>/
+          <div className="font-mono-chess text-[10px] text-[#85948B]">
+            <span className="text-[#5AF0B3]">{summary.wins}V</span>/
             <span>{summary.draws}P</span>/
-            <span className="text-red-400">{summary.losses}S</span>
+            <span className="text-[#FB7185]">{summary.losses}S</span>
           </div>
         </div>
 
-        <div className="rounded-xl bg-[#0e1116] border border-[#2c3545]/80 p-2 text-center">
-          <div className="text-[10px] text-slate-400">Punti ELO</div>
-          <div className={`text-sm font-extrabold tabular-nums mt-0.5 ${deltaColor}`}>
+        <div className="rounded-xl bg-[#09100D] border border-[#3C4A42]/70 p-2 text-center">
+          <div className="text-[10px] text-[#85948B]">Punti ELO</div>
+          <div className={`font-mono-chess text-sm font-extrabold mt-0.5 ${deltaColor}`}>
             {deltaText}
           </div>
-          <div className="text-[10px] text-slate-500">nel periodo</div>
+          <div className="text-[10px] text-[#85948B]">nel periodo</div>
         </div>
 
-        <div className="rounded-xl bg-[#0e1116] border border-[#2c3545]/80 p-2 text-center">
-          <div className="text-[10px] text-slate-400">Picco ELO</div>
-          <div className="text-sm font-extrabold text-cyan-300 tabular-nums mt-0.5">
+        <div className="rounded-xl bg-[#09100D] border border-[#3C4A42]/70 p-2 text-center">
+          <div className="text-[10px] text-[#85948B]">Picco ELO</div>
+          <div className="font-mono-chess text-sm font-extrabold text-[#2DD4BF] mt-0.5">
             {summary.peakElo ?? '--'}
           </div>
-          <div className="text-[10px] text-slate-500">massimo</div>
+          <div className="text-[10px] text-[#85948B]">massimo</div>
         </div>
       </div>
 
@@ -185,7 +180,7 @@ export function EloOverviewCard({ profile, ratingHistory, games }: EloOverviewCa
 function EloHistoryChart({ points }: { points: Array<{ timestamp: number; rating: number }> }) {
   if (points.length < 2) {
     return (
-      <div className="h-24 rounded-xl bg-[#0e1116] border border-[#2c3545] flex items-center justify-center text-[11px] text-slate-500 px-3 text-center">
+      <div className="h-24 rounded-xl bg-[#09100D] border border-[#3C4A42]/70 flex items-center justify-center text-[11px] text-[#85948B] px-3 text-center">
         Collega o sincronizza il tuo profilo Lichess per vedere il grafico storico ELO.
       </div>
     );
@@ -217,34 +212,42 @@ function EloHistoryChart({ points }: { points: Array<{ timestamp: number; rating
     <div className="flex flex-col gap-1">
       <svg
         viewBox={`0 0 ${width} ${height}`}
-        className="w-full h-24 rounded-xl bg-[#0e1116] border border-[#2c3545]"
+        className="w-full h-24 rounded-xl bg-[#09100D] border border-[#3C4A42]/70"
       >
         <defs>
           <linearGradient id="eloAreaGrad" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stopColor="#10b981" stopOpacity="0.35" />
-            <stop offset="100%" stopColor="#10b981" stopOpacity="0.02" />
+            <stop offset="0%" stopColor="#5AF0B3" stopOpacity="0.35" />
+            <stop offset="100%" stopColor="#5AF0B3" stopOpacity="0.02" />
           </linearGradient>
         </defs>
-        <line x1={0} y1={padY} x2={width} y2={padY} stroke="#1f2937" strokeDasharray="3 3" />
+        <line x1={0} y1={padY} x2={width} y2={padY} stroke="#242C28" strokeDasharray="3 3" />
         <line
           x1={0}
           y1={height - padY}
           x2={width}
           y2={height - padY}
-          stroke="#1f2937"
+          stroke="#242C28"
           strokeDasharray="3 3"
         />
         <path d={areaD} fill="url(#eloAreaGrad)" />
-        <path d={lineD} fill="none" stroke="#10b981" strokeWidth="2.2" />
-        <circle cx={last.x} cy={last.y} r="3.5" fill="#34d399" stroke="#0e1116" strokeWidth="1.5" />
-        <text x={6} y={11} fill="#94a3b8" fontSize="9" fontWeight="600">
+        <motion.path
+          d={lineD}
+          fill="none"
+          stroke="#5AF0B3"
+          strokeWidth="2.2"
+          initial={{ pathLength: 0.4, opacity: 0.7 }}
+          animate={{ pathLength: 1, opacity: 1 }}
+          transition={{ duration: 0.45, ease: 'easeOut' }}
+        />
+        <circle cx={last.x} cy={last.y} r="3.8" fill="#5AF0B3" stroke="#09100D" strokeWidth="1.5" />
+        <text x={6} y={11} fill="#85948B" fontSize="9" fontWeight="600">
           {maxR}
         </text>
-        <text x={6} y={height - 3} fill="#94a3b8" fontSize="9" fontWeight="600">
+        <text x={6} y={height - 3} fill="#85948B" fontSize="9" fontWeight="600">
           {minR}
         </text>
       </svg>
-      <div className="flex items-center justify-between text-[10px] text-slate-500 px-1 tabular-nums">
+      <div className="font-mono-chess flex items-center justify-between text-[10px] text-[#85948B] px-1">
         <span>{formatShortDate(points[0].timestamp)}</span>
         <span>{formatShortDate(points[points.length - 1].timestamp)}</span>
       </div>

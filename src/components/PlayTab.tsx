@@ -30,9 +30,16 @@ import {
 } from '../services/lichessBoardApi';
 import { clearStoredAccessToken, startLichessLogin } from '../services/lichessAuth';
 import { playGameEndSound, playMoveSound } from '../services/sound';
-import type { LichessUserProfile, RatingHistorySeries, Speed, StoredGame } from '../types/chess';
+import type {
+  BoardTheme,
+  LichessUserProfile,
+  RatingHistorySeries,
+  Speed,
+  StoredGame,
+} from '../types/chess';
 import { ChessBoardView } from './ChessBoardView';
 import { EloOverviewCard } from './EloOverviewCard';
+import { SegmentedPillControl } from './MotionUI';
 
 interface PlayTabProps {
   accessToken: string | null;
@@ -40,6 +47,7 @@ interface PlayTabProps {
   profile: LichessUserProfile | null;
   ratingHistory: RatingHistorySeries[];
   games: StoredGame[];
+  boardTheme?: BoardTheme;
   onDisconnected: () => void;
   onGameFinished: (gameId: string) => void;
   onOpenCoachForGame: (game: StoredGame) => void;
@@ -77,13 +85,14 @@ export function PlayTab({
   profile,
   ratingHistory,
   games,
+  boardTheme = 'emerald',
   onDisconnected,
   onGameFinished,
   onOpenCoachForGame,
 }: PlayTabProps) {
   const [seeking, setSeeking] = useState(false);
   const [seekSeconds, setSeekSeconds] = useState(0);
-  const [ratedSeek, setRatedSeek] = useState(true);
+  const [ratedMode, setRatedMode] = useState<'rated' | 'casual'>('rated');
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [incomingChallenge, setIncomingChallenge] = useState<IncomingEvent['challenge'] | null>(
@@ -95,7 +104,6 @@ export function PlayTab({
   const [friendMinutes, setFriendMinutes] = useState(5);
   const [aiLevel, setAiLevel] = useState(3);
 
-  // Active game state
   const [activeGameId, setActiveGameId] = useState<string | null>(null);
   const [userColor, setUserColor] = useState<'w' | 'b'>('w');
   const [whiteName, setWhiteName] = useState('Bianco');
@@ -111,14 +119,12 @@ export function PlayTab({
   const seekAbortRef = useRef<AbortController | null>(null);
   const knownGameIdsRef = useRef<Set<string>>(new Set());
 
-  // Abort any active seek on unmount
   useEffect(() => {
     return () => {
       seekAbortRef.current?.abort();
     };
   }, []);
 
-  // Check active Lichess games on mount
   useEffect(() => {
     if (!accessToken || activeGameId) return;
     let cancelled = false;
@@ -139,7 +145,6 @@ export function PlayTab({
     };
   }, [accessToken, activeGameId]);
 
-  // Listen to incoming Lichess events with auto-reconnect
   useEffect(() => {
     if (!accessToken) return;
     const ctrl = new AbortController();
@@ -186,7 +191,6 @@ export function PlayTab({
     return () => ctrl.abort();
   }, [accessToken, onGameFinished]);
 
-  // Fallback polling & elapsed timer while seeking
   useEffect(() => {
     if (!seeking || !accessToken) return;
     setSeekSeconds(0);
@@ -216,7 +220,6 @@ export function PlayTab({
     };
   }, [seeking, accessToken]);
 
-  // Smooth local countdown clock during active game
   useEffect(() => {
     if (!activeGameId || (gameStatus !== 'started' && gameStatus !== 'created') || plyCount < 2) {
       return;
@@ -232,7 +235,6 @@ export function PlayTab({
     return () => clearInterval(interval);
   }, [activeGameId, gameStatus, plyCount, fen]);
 
-  // Stream active board game
   useEffect(() => {
     if (!accessToken || !activeGameId) return;
     const ctrl = new AbortController();
@@ -339,19 +341,20 @@ export function PlayTab({
     if (!accessToken) return;
     seekAbortRef.current?.abort();
     setErrorMsg(null);
+    const isRated = ratedMode === 'rated';
 
     try {
       const current = await fetchNowPlaying(accessToken);
       knownGameIdsRef.current = new Set(current.map((g) => g.gameId));
     } catch {
-      // continue even if pre-check fails
+      // continue
     }
 
     setSeeking(true);
     setStatusMsg(
       days
         ? `Cerco partita Corrispondenza (${days}g)...`
-        : `Cerco avversario ${timeMinutes}+${incrementSeconds} (${ratedSeek ? 'Classificata' : 'Amichevole'})...`
+        : `Cerco avversario ${timeMinutes}+${incrementSeconds} (${isRated ? 'Classificata' : 'Amichevole'})...`
     );
 
     const ctrl = new AbortController();
@@ -360,10 +363,9 @@ export function PlayTab({
     try {
       await createBoardSeek(
         accessToken,
-        { timeMinutes, incrementSeconds, rated: ratedSeek, days },
+        { timeMinutes, incrementSeconds, rated: isRated, days },
         ctrl.signal
       );
-      // Stream ended naturally without abort: check if game started via poll
       if (!ctrl.signal.aborted) {
         const after = await fetchNowPlaying(accessToken).catch(() => []);
         const fresh = after.find((g) => !knownGameIdsRef.current.has(g.gameId));
@@ -407,36 +409,36 @@ export function PlayTab({
 
   if (!accessToken) {
     return (
-      <div className="px-3 pt-4 pb-24 flex flex-col gap-3 max-w-[500px] mx-auto w-full">
+      <div className="px-4 pt-3 pb-28 flex flex-col gap-3 max-w-[500px] mx-auto w-full">
         <EloOverviewCard profile={profile} ratingHistory={ratingHistory} games={games} />
 
-        <div className="rounded-2xl bg-[#161b22] border border-[#2c3545] p-4 flex flex-col gap-3">
-          <div className="flex items-center gap-2 text-base font-bold text-white">
-            <Swords className="w-5 h-5 text-emerald-400" />
+        <div className="rounded-2xl bg-[#1A211E] border border-[#3C4A42]/80 p-4 flex flex-col gap-3">
+          <div className="flex items-center gap-2 font-display text-base font-bold text-[#DDE4DF]">
+            <Swords className="w-5 h-5 text-[#5AF0B3]" />
             Gioca sui server ufficiali Lichess
           </div>
-          <p className="text-xs text-slate-300 leading-relaxed">
+          <p className="text-xs text-[#BBCAC0] leading-relaxed">
             Accedi con il tuo account Lichess (OAuth2 sicuro) per giocare partite{' '}
-            <strong>Rapid, Classical, Corrispondenza</strong>, sfidare amici (anche Blitz) o
-            l&apos;AI di Lichess direttamente da qui. Appena finisci, puoi aprire il{' '}
-            <strong>Chess Coach</strong> con un tocco.
+            <strong className="text-white">Rapid, Classical, Corrispondenza</strong>, sfidare amici
+            (anche Blitz) o l&apos;AI di Lichess direttamente da qui. Appena finisci, puoi aprire il{' '}
+            <strong className="text-[#5AF0B3]">Chess Coach</strong> con un tocco.
           </p>
           <button
             type="button"
             onClick={() => void startLichessLogin()}
-            className="h-11 rounded-xl bg-emerald-500 text-slate-950 font-bold text-sm flex items-center justify-center gap-2 active:scale-95"
+            className="h-11 rounded-xl bg-[#5AF0B3] text-[#003825] font-bold text-sm flex items-center justify-center gap-2 active:scale-95 transition"
           >
             <LogIn className="w-4 h-4" />
             Accedi con Lichess
           </button>
         </div>
 
-        <div className="rounded-2xl bg-[#161b22] border border-[#2c3545] p-3.5 flex gap-2.5 text-xs text-slate-400">
-          <Info className="w-4 h-4 text-cyan-400 shrink-0 mt-0.5" />
+        <div className="rounded-2xl bg-[#161D1A] border border-[#3C4A42]/70 p-3.5 flex gap-2.5 text-xs text-[#BBCAC0]">
+          <Info className="w-4 h-4 text-[#2DD4BF] shrink-0 mt-0.5" />
           <div>
             Per regolamento Lichess (Board API), le partite pubbliche{' '}
-            <strong className="text-slate-200">Bullet e Blitz</strong> si giocano su lichess.org,
-            ma vengono comunque importate e analizzate automaticamente nel nostro Chess Coach!
+            <strong className="text-white">Bullet e Blitz</strong> si giocano su lichess.org, ma
+            vengono comunque importate e analizzate automaticamente nel nostro Chess Coach!
           </div>
         </div>
       </div>
@@ -449,23 +451,27 @@ export function PlayTab({
     const isMyTurn = chessTurn === userColor && !isEnded;
 
     return (
-      <div className="px-3 pt-2.5 pb-24 flex flex-col gap-2.5 max-w-[500px] mx-auto w-full">
-        <div className="flex items-center justify-between px-2 py-1.5 rounded-xl bg-emerald-950/40 border border-emerald-500/30 text-[11px] text-emerald-200">
+      <div className="px-4 pt-2.5 pb-28 flex flex-col gap-2.5 max-w-[500px] mx-auto w-full">
+        <div className="flex items-center justify-between px-3 py-1.5 rounded-xl bg-[#1C503A]/40 border border-[#5AF0B3]/35 text-[11px] text-[#C6FDDF]">
           <span className="flex items-center gap-1.5 font-semibold">
-            <ShieldCheck className="w-3.5 h-3.5" />
+            <ShieldCheck className="w-3.5 h-3.5 text-[#5AF0B3]" />
             Fair Play attivo: motore e guida disabilitati
           </span>
-          <span className="font-bold">
-            {isMyTurn ? 'Tocca a te' : isEnded ? 'Finita' : 'Turno avv.'}
-          </span>
+          <span className="font-bold">{isMyTurn ? 'Tocca a te' : isEnded ? 'Finita' : 'Turno avv.'}</span>
         </div>
 
         {/* Opponent clock */}
-        <div className="flex items-center justify-between px-2 text-xs">
-          <span className="font-bold text-slate-200">
+        <div className="flex items-center justify-between px-1 text-xs">
+          <span className="font-display font-bold text-[#DDE4DF]">
             {userColor === 'w' ? blackName : whiteName}
           </span>
-          <span className="px-2.5 py-1 rounded-lg bg-[#161b22] border border-[#2c3545] font-mono font-bold text-slate-100">
+          <span
+            className={`font-mono-chess px-3 py-1 rounded-xl border font-bold transition ${
+              !isMyTurn && !isEnded
+                ? 'bg-[#242C28] border-[#5AF0B3] text-[#5AF0B3]'
+                : 'bg-[#161D1A] border-[#3C4A42] text-[#BBCAC0]'
+            }`}
+          >
             {formatMs(userColor === 'w' ? btime : wtime)}
           </span>
         </div>
@@ -476,29 +482,38 @@ export function PlayTab({
           interactive={isMyTurn}
           movableColor={userColor === 'w' ? 'white' : 'black'}
           lastMove={lastMove}
+          boardTheme={boardTheme}
           onUserMove={handleUserMove}
         />
 
         {/* User clock */}
-        <div className="flex items-center justify-between px-2 text-xs">
-          <span className="font-bold text-emerald-300">
+        <div className="flex items-center justify-between px-1 text-xs">
+          <span className="font-display font-bold text-[#5AF0B3]">
             {userColor === 'w' ? whiteName : blackName} (Tu)
           </span>
-          <span className="px-2.5 py-1 rounded-lg bg-[#161b22] border border-[#2c3545] font-mono font-bold text-white">
+          <span
+            className={`font-mono-chess px-3 py-1 rounded-xl border font-bold transition ${
+              isMyTurn
+                ? 'bg-[#1C503A] border-[#5AF0B3] text-white'
+                : 'bg-[#161D1A] border-[#3C4A42] text-[#DDE4DF]'
+            }`}
+          >
             {formatMs(userColor === 'w' ? wtime : btime)}
           </span>
         </div>
 
-        {errorMsg && <p className="text-xs text-red-400 px-1">{errorMsg}</p>}
+        {errorMsg && <p className="text-xs text-[#FB7185] px-1">{errorMsg}</p>}
 
         {isEnded && finishedGame ? (
-          <div className="rounded-2xl bg-[#161b22] border border-emerald-500/40 p-3 flex flex-col gap-2">
-            <div className="text-sm font-bold text-white">Partita conclusa ({gameStatus})</div>
+          <div className="rounded-2xl bg-[#1A211E] border border-[#5AF0B3]/40 p-3.5 flex flex-col gap-2">
+            <div className="font-display text-sm font-bold text-white">
+              Partita conclusa ({gameStatus})
+            </div>
             <div className="grid grid-cols-2 gap-2">
               <button
                 type="button"
                 onClick={() => onOpenCoachForGame(finishedGame)}
-                className="h-11 rounded-xl bg-emerald-500 text-slate-950 font-bold text-xs active:scale-95"
+                className="h-11 rounded-xl bg-[#5AF0B3] text-[#003825] font-bold text-xs active:scale-95 transition"
               >
                 Analizza con il Coach
               </button>
@@ -508,7 +523,7 @@ export function PlayTab({
                   setActiveGameId(null);
                   setFinishedGame(null);
                 }}
-                className="h-11 rounded-xl bg-[#1f2631] border border-[#2c3545] text-xs font-semibold"
+                className="h-11 rounded-xl bg-[#242C28] border border-[#3C4A42] text-xs font-semibold"
               >
                 Nuova partita
               </button>
@@ -519,14 +534,14 @@ export function PlayTab({
             <button
               type="button"
               onClick={() => void abortBoardGame(accessToken, activeGameId)}
-              className="h-10 rounded-xl bg-[#161b22] border border-[#2c3545] text-xs font-semibold text-slate-300"
+              className="h-10 rounded-xl bg-[#1A211E] border border-[#3C4A42] text-xs font-semibold text-[#BBCAC0] active:scale-95 transition"
             >
               Annulla
             </button>
             <button
               type="button"
               onClick={() => void offerOrAcceptDraw(accessToken, activeGameId)}
-              className="h-10 rounded-xl bg-[#161b22] border border-[#2c3545] text-xs font-semibold text-slate-200 flex items-center justify-center gap-1"
+              className="h-10 rounded-xl bg-[#1A211E] border border-[#3C4A42] text-xs font-semibold text-[#DDE4DF] flex items-center justify-center gap-1 active:scale-95 transition"
             >
               <Handshake className="w-3.5 h-3.5" />
               Patta
@@ -534,7 +549,7 @@ export function PlayTab({
             <button
               type="button"
               onClick={() => void resignBoardGame(accessToken, activeGameId)}
-              className="h-10 rounded-xl bg-red-500/20 border border-red-500/40 text-xs font-semibold text-red-300 flex items-center justify-center gap-1"
+              className="h-10 rounded-xl bg-[#93000A]/40 border border-[#FB7185]/40 text-xs font-semibold text-[#FFA1AB] flex items-center justify-center gap-1 active:scale-95 transition"
             >
               <Flag className="w-3.5 h-3.5" />
               Abbandona
@@ -546,13 +561,13 @@ export function PlayTab({
   }
 
   return (
-    <div className="px-3 pt-3 pb-24 flex flex-col gap-3 max-w-[500px] mx-auto w-full">
+    <div className="px-4 pt-3 pb-28 flex flex-col gap-3 max-w-[500px] mx-auto w-full">
       <EloOverviewCard profile={profile} ratingHistory={ratingHistory} games={games} />
 
-      <div className="rounded-2xl bg-[#161b22] border border-[#2c3545] p-3 flex items-center justify-between">
+      <div className="rounded-2xl bg-[#1A211E] border border-[#3C4A42]/80 p-3 flex items-center justify-between">
         <div>
-          <div className="text-xs text-slate-400">Connesso a Lichess come</div>
-          <div className="text-sm font-bold text-emerald-400">
+          <div className="text-xs text-[#85948B]">Connesso a Lichess come</div>
+          <div className="font-display text-sm font-bold text-[#5AF0B3]">
             {username || 'Account collegato'}
           </div>
         </div>
@@ -563,7 +578,7 @@ export function PlayTab({
             clearStoredAccessToken();
             onDisconnected();
           }}
-          className="px-3 py-1.5 rounded-xl bg-[#1f2631] border border-[#2c3545] text-xs text-slate-300 flex items-center gap-1"
+          className="px-3 py-1.5 rounded-xl bg-[#242C28] border border-[#3C4A42] text-xs text-[#BBCAC0] flex items-center gap-1 active:scale-95 transition"
         >
           <LogOut className="w-3.5 h-3.5" />
           Esci
@@ -572,13 +587,13 @@ export function PlayTab({
 
       {/* Ongoing Games Banner */}
       {ongoingGames.length > 0 && (
-        <div className="rounded-2xl bg-emerald-950/40 border border-emerald-500/50 p-3 flex flex-col gap-2">
-          <div className="text-xs font-bold text-emerald-200">
+        <div className="rounded-2xl bg-[#1C503A]/40 border border-[#5AF0B3]/50 p-3 flex flex-col gap-2">
+          <div className="text-xs font-bold text-[#C6FDDF]">
             Hai {ongoingGames.length} partita in corso su Lichess
           </div>
           {ongoingGames.map((g) => (
             <div key={g.gameId} className="flex items-center justify-between gap-2 text-xs">
-              <span className="text-slate-200 truncate">
+              <span className="text-[#DDE4DF] truncate">
                 vs {g.opponent?.username ?? 'Avversario'} ({g.speed})
               </span>
               <button
@@ -587,7 +602,7 @@ export function PlayTab({
                   setUserColor(g.color === 'black' ? 'b' : 'w');
                   setActiveGameId(g.gameId);
                 }}
-                className="px-3 py-1.5 rounded-xl bg-emerald-500 text-slate-950 font-bold text-xs flex items-center gap-1 shrink-0"
+                className="px-3 py-1.5 rounded-xl bg-[#5AF0B3] text-[#003825] font-bold text-xs flex items-center gap-1 shrink-0 active:scale-95 transition"
               >
                 <Play className="w-3 h-3 fill-current" />
                 Riprendi
@@ -599,12 +614,12 @@ export function PlayTab({
 
       {/* Incoming Challenge Banner */}
       {incomingChallenge && (
-        <div className="rounded-2xl bg-cyan-950/40 border border-cyan-500/50 p-3 flex items-center justify-between gap-2">
+        <div className="rounded-2xl bg-[#1C503A]/40 border border-[#2DD4BF]/50 p-3 flex items-center justify-between gap-2">
           <div className="text-xs">
-            <div className="font-bold text-cyan-200">
+            <div className="font-bold text-[#C6FDDF]">
               Sfida da {incomingChallenge.challenger?.name ?? 'Utente'}
             </div>
-            <div className="text-slate-300">
+            <div className="text-[#BBCAC0]">
               {incomingChallenge.speed ?? ''} {incomingChallenge.timeControl?.show ?? ''}
             </div>
           </div>
@@ -616,7 +631,7 @@ export function PlayTab({
                   setErrorMsg(e instanceof Error ? e.message : 'Errore')
                 );
               }}
-              className="px-3 py-1.5 rounded-xl bg-emerald-500 text-slate-950 font-bold text-xs"
+              className="px-3 py-1.5 rounded-xl bg-[#5AF0B3] text-[#003825] font-bold text-xs active:scale-95"
             >
               Accetta
             </button>
@@ -626,7 +641,7 @@ export function PlayTab({
                 void declineIncomingChallenge(accessToken, incomingChallenge.id);
                 setIncomingChallenge(null);
               }}
-              className="px-2.5 py-1.5 rounded-xl bg-[#1f2631] text-slate-300 text-xs"
+              className="px-2.5 py-1.5 rounded-xl bg-[#242C28] text-[#BBCAC0] text-xs"
             >
               Rifiuta
             </button>
@@ -635,24 +650,24 @@ export function PlayTab({
       )}
 
       {seeking && (
-        <div className="rounded-2xl bg-emerald-950/40 border border-emerald-500/40 p-3 flex flex-col gap-2">
+        <div className="rounded-2xl bg-[#1C503A]/40 border border-[#5AF0B3]/40 p-3 flex flex-col gap-2">
           <div className="flex items-center justify-between gap-2">
             <div className="min-w-0">
-              <div className="text-xs font-semibold text-emerald-200 truncate">{statusMsg}</div>
-              <div className="text-[11px] text-emerald-300/80 tabular-nums">
+              <div className="text-xs font-semibold text-[#C6FDDF] truncate">{statusMsg}</div>
+              <div className="font-mono-chess text-[11px] text-[#5AF0B3]">
                 Attesa: {formatSec(seekSeconds)}
               </div>
             </div>
             <button
               type="button"
               onClick={handleCancelSeek}
-              className="px-3 py-1.5 rounded-lg bg-red-500/20 border border-red-400/40 text-xs font-bold text-red-200 shrink-0"
+              className="px-3 py-1.5 rounded-lg bg-[#93000A]/50 border border-[#FB7185]/40 text-xs font-bold text-[#FFDAD6] shrink-0 active:scale-95"
             >
               Annulla
             </button>
           </div>
           {seekSeconds >= 20 && (
-            <p className="text-[11px] text-slate-300 leading-relaxed border-t border-emerald-500/20 pt-2">
+            <p className="text-[11px] text-[#BBCAC0] leading-relaxed border-t border-[#5AF0B3]/20 pt-2">
               La Board API pubblica la richiesta nella Lobby di Lichess (più lenta del Quick
               Pairing del sito). Se non trovi subito avversari, prova <strong>Rapid 10+0</strong>{' '}
               oppure sfida un amico o Stockfish qui sotto.
@@ -661,31 +676,25 @@ export function PlayTab({
         </div>
       )}
 
-      {errorMsg && <p className="text-xs text-red-400 px-1">{errorMsg}</p>}
+      {errorMsg && <p className="text-xs text-[#FB7185] px-1">{errorMsg}</p>}
 
       {/* Quick Start Grid */}
-      <div className="rounded-2xl bg-[#161b22] border border-[#2c3545] p-3">
-        <div className="flex items-center justify-between mb-2">
-          <div className="text-xs font-bold text-slate-200">Partita pubblica Lichess (Lobby)</div>
-          <div className="flex bg-[#0e1116] rounded-lg p-0.5 border border-[#2c3545]">
-            <button
-              type="button"
-              onClick={() => setRatedSeek(true)}
-              className={`px-2 py-0.5 rounded-md text-[10px] font-bold ${
-                ratedSeek ? 'bg-emerald-500 text-slate-950' : 'text-slate-400'
-              }`}
-            >
-              Classificata
-            </button>
-            <button
-              type="button"
-              onClick={() => setRatedSeek(false)}
-              className={`px-2 py-0.5 rounded-md text-[10px] font-bold ${
-                !ratedSeek ? 'bg-emerald-500 text-slate-950' : 'text-slate-400'
-              }`}
-            >
-              Amichevole
-            </button>
+      <div className="rounded-2xl bg-[#1A211E] border border-[#3C4A42]/80 p-3.5 flex flex-col gap-2.5">
+        <div className="flex items-center justify-between gap-2">
+          <div className="font-display text-xs font-bold text-[#DDE4DF]">
+            Partita pubblica Lichess
+          </div>
+          <div className="w-40">
+            <SegmentedPillControl
+              layoutId="play-rated-mode"
+              size="sm"
+              value={ratedMode}
+              onChange={setRatedMode}
+              options={[
+                { key: 'rated', label: 'Classificata' },
+                { key: 'casual', label: 'Amichevole' },
+              ]}
+            />
           </div>
         </div>
         <div className="grid grid-cols-2 gap-2">
@@ -700,7 +709,7 @@ export function PlayTab({
               type="button"
               disabled={seeking}
               onClick={() => void startSeek(tc.m, tc.inc)}
-              className="h-12 rounded-xl bg-[#0e1116] border border-[#2c3545] text-xs font-bold text-white active:scale-95 disabled:opacity-40"
+              className="font-mono-chess h-12 rounded-xl bg-[#09100D] border border-[#3C4A42] text-xs font-bold text-[#DDE4DF] active:scale-95 disabled:opacity-40 transition"
             >
               {tc.label}
             </button>
@@ -710,16 +719,16 @@ export function PlayTab({
           type="button"
           disabled={seeking}
           onClick={() => void startSeek(0, 0, 2)}
-          className="w-full mt-2 h-10 rounded-xl bg-[#0e1116] border border-[#2c3545] text-xs font-semibold text-slate-300"
+          className="w-full h-10 rounded-xl bg-[#09100D] border border-[#3C4A42] text-xs font-semibold text-[#BBCAC0] active:scale-95 transition"
         >
           Corrispondenza (2 giorni / mossa)
         </button>
       </div>
 
-      {/* Challenge Friend (supports Blitz too) */}
-      <div className="rounded-2xl bg-[#161b22] border border-[#2c3545] p-3 flex flex-col gap-2">
-        <div className="flex items-center gap-1.5 text-xs font-bold text-slate-200">
-          <Users className="w-4 h-4 text-cyan-400" />
+      {/* Challenge Friend */}
+      <div className="rounded-2xl bg-[#1A211E] border border-[#3C4A42]/80 p-3.5 flex flex-col gap-2">
+        <div className="flex items-center gap-1.5 font-display text-xs font-bold text-[#DDE4DF]">
+          <Users className="w-4 h-4 text-[#2DD4BF]" />
           Sfida un amico (anche Blitz)
         </div>
         <div className="flex gap-2">
@@ -728,12 +737,12 @@ export function PlayTab({
             value={friendName}
             onChange={(e) => setFriendName(e.target.value)}
             placeholder="Username amico"
-            className="flex-1 bg-[#0e1116] border border-[#2c3545] rounded-xl px-3 py-2 text-xs text-white"
+            className="flex-1 bg-[#09100D] border border-[#3C4A42] rounded-xl px-3 py-2 text-xs text-[#DDE4DF]"
           />
           <select
             value={friendMinutes}
             onChange={(e) => setFriendMinutes(Number(e.target.value))}
-            className="bg-[#0e1116] border border-[#2c3545] rounded-xl px-2 py-2 text-xs text-white"
+            className="font-mono-chess bg-[#09100D] border border-[#3C4A42] rounded-xl px-2 py-2 text-xs text-[#DDE4DF]"
           >
             <option value={3}>3+0</option>
             <option value={5}>5+0</option>
@@ -751,7 +760,7 @@ export function PlayTab({
                 setErrorMsg(err instanceof Error ? err.message : 'Sfida fallita')
               );
             }}
-            className="px-3 rounded-xl bg-cyan-500 text-slate-950 font-bold text-xs disabled:opacity-40"
+            className="px-3 rounded-xl bg-[#2DD4BF] text-[#003825] font-bold text-xs disabled:opacity-40 active:scale-95 transition"
           >
             Sfida
           </button>
@@ -759,16 +768,16 @@ export function PlayTab({
       </div>
 
       {/* Challenge Lichess AI */}
-      <div className="rounded-2xl bg-[#161b22] border border-[#2c3545] p-3 flex items-center justify-between gap-2">
-        <div className="flex items-center gap-2 text-xs font-bold text-slate-200">
-          <Cpu className="w-4 h-4 text-emerald-400" />
+      <div className="rounded-2xl bg-[#1A211E] border border-[#3C4A42]/80 p-3.5 flex items-center justify-between gap-2">
+        <div className="flex items-center gap-2 font-display text-xs font-bold text-[#DDE4DF]">
+          <Cpu className="w-4 h-4 text-[#5AF0B3]" />
           Stockfish Lichess
         </div>
         <div className="flex items-center gap-2">
           <select
             value={aiLevel}
             onChange={(e) => setAiLevel(Number(e.target.value))}
-            className="bg-[#0e1116] border border-[#2c3545] rounded-xl px-2 py-1.5 text-xs text-white"
+            className="bg-[#09100D] border border-[#3C4A42] rounded-xl px-2 py-1.5 text-xs text-[#DDE4DF]"
           >
             {[1, 2, 3, 4, 5, 6, 7, 8].map((lvl) => (
               <option key={lvl} value={lvl}>
@@ -795,7 +804,7 @@ export function PlayTab({
                   setErrorMsg(err instanceof Error ? err.message : 'Errore sfida AI')
                 );
             }}
-            className="px-3 py-1.5 rounded-xl bg-emerald-500 text-slate-950 font-bold text-xs"
+            className="px-3 py-1.5 rounded-xl bg-[#5AF0B3] text-[#003825] font-bold text-xs active:scale-95 transition"
           >
             Gioca
           </button>

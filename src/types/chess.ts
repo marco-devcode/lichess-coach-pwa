@@ -91,12 +91,14 @@ export interface GameReview {
 }
 
 export type AnalysisPreset = 'fast' | 'balanced' | 'deep';
+export type BoardTheme = 'emerald' | 'wood' | 'ocean';
 
 export interface AppSettings {
   lichessUsername: string;
   autoAnalyzeNew: boolean;
   analysisPreset: AnalysisPreset;
   soundEnabled: boolean;
+  boardTheme: BoardTheme;
 }
 
 export interface RatingHistoryPoint {

@@ -6,19 +6,21 @@ import { BookOpen, Flame, Lightbulb, RotateCcw, Save, Skull, Undo2 } from 'lucid
 import { CURATED_OPENINGS, getNextOpeningMove, type OpeningStyle } from '../analysis/openingsBook';
 import { playErrorSound, playMoveSound } from '../services/sound';
 import { stockfishService } from '../services/stockfish';
-import type { StoredGame } from '../types/chess';
+import type { BoardTheme, StoredGame } from '../types/chess';
 import { AttackGuidesSubTab } from './AttackGuidesSubTab';
 import { ChessBoardView } from './ChessBoardView';
 import { EvalBar } from './EvalBar';
+import { SegmentedPillControl } from './MotionUI';
 import { TrapsSubTab } from './TrapsSubTab';
 
 interface OpeningLabTabProps {
+  boardTheme?: BoardTheme;
   onSaveLabGameToCoach: (game: StoredGame) => void;
 }
 
 type LabSubTab = 'openings' | 'traps' | 'attack';
 
-export function OpeningLabTab({ onSaveLabGameToCoach }: OpeningLabTabProps) {
+export function OpeningLabTab({ boardTheme = 'emerald', onSaveLabGameToCoach }: OpeningLabTabProps) {
   const [subTab, setSubTab] = useState<LabSubTab>('openings');
   const [styleFilter, setStyleFilter] = useState<'all' | OpeningStyle>('all');
   const [userColor, setUserColor] = useState<'w' | 'b'>('w');
@@ -301,91 +303,58 @@ export function OpeningLabTab({ onSaveLabGameToCoach }: OpeningLabTabProps) {
   const bookProgress = Math.min(sanHistory.length, activeOpening.moves.length);
 
   return (
-    <div className="px-3 pt-3 pb-24 flex flex-col gap-2.5 max-w-[500px] mx-auto w-full">
+    <div className="px-4 pt-3 pb-28 flex flex-col gap-2.5 max-w-[500px] mx-auto w-full">
       {/* Top Sub-Tab Switcher: Aperture | Trappole | Come Attaccare */}
-      <div className="grid grid-cols-3 gap-1 bg-[#161b22] p-1 rounded-2xl border border-[#2c3545]">
-        <button
-          type="button"
-          onClick={() => setSubTab('openings')}
-          className={`py-2 rounded-xl text-xs font-bold flex items-center justify-center gap-1 transition ${
-            subTab === 'openings' ? 'bg-emerald-500 text-slate-950' : 'text-slate-300'
-          }`}
-        >
-          <BookOpen className="w-3.5 h-3.5" />
-          Aperture
-        </button>
-        <button
-          type="button"
-          onClick={() => setSubTab('traps')}
-          className={`py-2 rounded-xl text-xs font-bold flex items-center justify-center gap-1 transition ${
-            subTab === 'traps' ? 'bg-amber-500 text-slate-950' : 'text-slate-300'
-          }`}
-        >
-          <Skull className="w-3.5 h-3.5" />
-          Trappole
-        </button>
-        <button
-          type="button"
-          onClick={() => setSubTab('attack')}
-          className={`py-2 rounded-xl text-xs font-bold flex items-center justify-center gap-1 transition ${
-            subTab === 'attack' ? 'bg-rose-500 text-white' : 'text-slate-300'
-          }`}
-        >
-          <Flame className="w-3.5 h-3.5" />
-          Attacco
-        </button>
-      </div>
+      <SegmentedPillControl
+        layoutId="lab-main-subtab"
+        value={subTab}
+        onChange={setSubTab}
+        activeClassName={
+          subTab === 'traps'
+            ? 'bg-[#FBBF24]'
+            : subTab === 'attack'
+              ? 'bg-[#FB7185]'
+              : 'bg-[#5AF0B3]'
+        }
+        activeTextClassName={subTab === 'attack' ? 'text-[#400010]' : 'text-[#003825]'}
+        options={[
+          { key: 'openings', label: 'Aperture', icon: <BookOpen className="w-3.5 h-3.5" /> },
+          { key: 'traps', label: 'Trappole', icon: <Skull className="w-3.5 h-3.5" /> },
+          { key: 'attack', label: 'Attacco', icon: <Flame className="w-3.5 h-3.5" /> },
+        ]}
+      />
 
       {subTab === 'traps' ? (
-        <TrapsSubTab />
+        <TrapsSubTab boardTheme={boardTheme} />
       ) : subTab === 'attack' ? (
-        <AttackGuidesSubTab />
+        <AttackGuidesSubTab boardTheme={boardTheme} />
       ) : (
         <>
           {/* Controls Card */}
-          <div className="rounded-2xl bg-[#161b22] border border-[#2c3545] p-3 flex flex-col gap-2.5">
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex bg-[#0e1116] rounded-xl p-0.5 border border-[#2c3545]">
-                <button
-                  type="button"
-                  onClick={() => setUserColor('w')}
-                  className={`px-3 py-1 rounded-lg text-xs font-bold ${
-                    userColor === 'w' ? 'bg-slate-100 text-slate-950' : 'text-slate-400'
-                  }`}
-                >
-                  Bianco
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setUserColor('b')}
-                  className={`px-3 py-1 rounded-lg text-xs font-bold ${
-                    userColor === 'b' ? 'bg-slate-700 text-white' : 'text-slate-400'
-                  }`}
-                >
-                  Nero
-                </button>
-              </div>
-
-              <div className="flex bg-[#0e1116] rounded-xl p-0.5 border border-[#2c3545]">
-                <button
-                  type="button"
-                  onClick={() => setMode('guide')}
-                  className={`px-2.5 py-1 rounded-lg text-xs font-semibold ${
-                    mode === 'guide' ? 'bg-emerald-500 text-slate-950' : 'text-slate-400'
-                  }`}
-                >
-                  Guida Visiva
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setMode('quiz')}
-                  className={`px-2.5 py-1 rounded-lg text-xs font-semibold ${
-                    mode === 'quiz' ? 'bg-amber-500 text-slate-950' : 'text-slate-400'
-                  }`}
-                >
-                  Quiz Memoria
-                </button>
-              </div>
+          <div className="rounded-2xl bg-[#1A211E] border border-[#3C4A42]/80 p-3 flex flex-col gap-2.5">
+            <div className="grid grid-cols-2 gap-2">
+              <SegmentedPillControl
+                layoutId="lab-color-pill"
+                size="sm"
+                value={userColor}
+                onChange={setUserColor}
+                options={[
+                  { key: 'w', label: 'Bianco' },
+                  { key: 'b', label: 'Nero' },
+                ]}
+              />
+              <SegmentedPillControl
+                layoutId="lab-mode-pill"
+                size="sm"
+                value={mode}
+                onChange={setMode}
+                activeClassName={mode === 'guide' ? 'bg-[#5AF0B3]' : 'bg-[#FBBF24]'}
+                activeTextClassName={mode === 'guide' ? 'text-[#003825]' : 'text-[#2A1D00]'}
+                options={[
+                  { key: 'guide', label: 'Guida Visiva' },
+                  { key: 'quiz', label: 'Quiz Memoria' },
+                ]}
+              />
             </div>
 
             {/* Style filter pills */}
@@ -402,10 +371,10 @@ export function OpeningLabTab({ onSaveLabGameToCoach }: OpeningLabTabProps) {
                   key={st}
                   type="button"
                   onClick={() => setStyleFilter(st)}
-                  className={`py-1 rounded-lg text-[10px] font-semibold border ${
+                  className={`py-1 rounded-lg text-[10px] font-semibold border transition ${
                     styleFilter === st
-                      ? 'bg-emerald-500/20 border-emerald-400 text-emerald-200'
-                      : 'bg-[#0e1116] border-[#2c3545] text-slate-400'
+                      ? 'bg-[#1C503A] border-[#5AF0B3] text-[#C6FDDF]'
+                      : 'bg-[#09100D] border-[#3C4A42]/70 text-[#85948B]'
                   }`}
                 >
                   {lbl}
@@ -489,19 +458,20 @@ export function OpeningLabTab({ onSaveLabGameToCoach }: OpeningLabTabProps) {
         shapes={shapes}
         highlightedSquares={highlightedSquares}
         boardVersion={boardVersion}
+        boardTheme={boardTheme}
         onUserMove={handleUserMove}
       />
 
       {/* Opening Tip Card */}
-      <div className="rounded-2xl bg-[#161b22] border border-[#2c3545] p-3">
-        <div className="flex items-center gap-2 text-xs font-bold text-emerald-400 mb-1">
+      <div className="rounded-2xl bg-[#1A211E] border border-[#3C4A42]/80 p-3">
+        <div className="flex items-center gap-2 font-display text-xs font-bold text-[#5AF0B3] mb-1">
           <BookOpen className="w-4 h-4" />
           <span className="truncate">{activeOpening.name}</span>
           {botThinking && (
-            <span className="text-slate-400 font-normal ml-auto shrink-0">Bot pensa...</span>
+            <span className="text-[#85948B] font-normal ml-auto shrink-0">Bot pensa...</span>
           )}
         </div>
-        <p className="text-xs text-slate-200 leading-relaxed">
+        <p className="text-xs text-[#DDE4DF] leading-relaxed">
           {gameOverText
             ? gameOverText
             : mode === 'guide' && openingStatus.inLine && openingStatus.nextMove
@@ -516,7 +486,7 @@ export function OpeningLabTab({ onSaveLabGameToCoach }: OpeningLabTabProps) {
           type="button"
           onClick={handleUndo}
           disabled={sanHistory.length === 0 || botThinking}
-          className="h-11 rounded-xl bg-[#161b22] border border-[#2c3545] text-xs font-semibold flex items-center justify-center gap-1.5 active:scale-95 disabled:opacity-40"
+          className="h-11 rounded-xl bg-[#1A211E] border border-[#3C4A42] text-xs font-semibold flex items-center justify-center gap-1.5 active:scale-95 disabled:opacity-40 transition"
         >
           <Undo2 className="w-4 h-4" />
           Indietro
@@ -524,7 +494,7 @@ export function OpeningLabTab({ onSaveLabGameToCoach }: OpeningLabTabProps) {
         <button
           type="button"
           onClick={() => resetBoard(userColor)}
-          className="h-11 rounded-xl bg-[#161b22] border border-[#2c3545] text-xs font-semibold flex items-center justify-center gap-1.5 active:scale-95"
+          className="h-11 rounded-xl bg-[#1A211E] border border-[#3C4A42] text-xs font-semibold flex items-center justify-center gap-1.5 active:scale-95 transition"
         >
           <RotateCcw className="w-4 h-4" />
           Ricomincia
@@ -533,7 +503,7 @@ export function OpeningLabTab({ onSaveLabGameToCoach }: OpeningLabTabProps) {
           type="button"
           onClick={handleSaveToCoach}
           disabled={sanHistory.length < 2}
-          className="h-11 rounded-xl bg-emerald-500 text-slate-950 text-xs font-bold flex items-center justify-center gap-1.5 active:scale-95 disabled:opacity-40"
+          className="h-11 rounded-xl bg-[#5AF0B3] text-[#003825] text-xs font-bold flex items-center justify-center gap-1.5 active:scale-95 disabled:opacity-40 transition"
         >
           <Save className="w-4 h-4" />
           Analizza
